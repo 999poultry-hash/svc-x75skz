@@ -29,17 +29,18 @@
   /* ---------------------------------------------------------------------
    * 1. 샘플 데이터 (가상의 대구·경북 10곳만 — 실제 거래처·개인정보 없음)
    * ------------------------------------------------------------------- */
+  /* 좌표(lat·lng)는 대구·경북 실제 산업단지·시·군 위치 (가상 업체명 · 실제 거래처 아님) */
   var SEED_UNITS = [
-    { id: 'F-014', company: '성서물류', model: '도요타 7FBRS15 (1.5t 입식)', histModel: '도요타 7FBRS15 · 1.5t 입식', reportModel: '7FBRS15', battery: '2024.04 · 48V 320Ah', area: '달서구 성서공단', pin: [35.90, 49.52], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-10-19' },
-    { id: 'F-021', company: '다사금속', model: '니찌유 FBR15 (1.5t 입식)', histModel: '니찌유 FBR15 · 1.5t 입식', reportModel: 'FBR15', battery: '2023.11 · 48V 280Ah', area: '달성군 다사읍 문산공단', pin: [23.59, 34.29], act: 'qr', qrDamaged: true, loadCheckedAt: '2026-10-22' },
-    { id: 'F-008', company: '칠곡냉동', model: '스미토모 1.5t 좌식', histModel: '스미토모 1.5t 좌식', reportModel: '1.5t 좌식', battery: '2022.08 · 48V 400Ah', area: '북구 칠곡읍', pin: [52.56, 15.87], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-10-24' },
-    { id: 'F-033', company: '논공포장', model: '도요타 8FB20 (2.0t 좌식)', histModel: '도요타 8FB20 · 2.0t 좌식', reportModel: '8FB20', battery: '2023.05 · 48V 360Ah', area: '달성군 논공읍', pin: [17.95, 66.35], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-10-29' },
-    { id: 'F-019', company: '경산푸드', model: '두산 BR20S (2.0t 입식)', histModel: '두산 BR20S · 2.0t 입식', reportModel: 'BR20S', battery: '2024.01 · 48V 400Ah', area: '경산시 진량읍', pin: [89.23, 48.57], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-10-31' },
-    { id: 'F-027', company: '화원철강', model: '도요타 7FBR18 (1.8t 입식)', histModel: '도요타 7FBR18 · 1.8t 입식', reportModel: '7FBR18', battery: '2023.09 · 48V 320Ah', area: '달성군 화원읍', pin: [30.26, 69.52], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-12' },
-    { id: 'F-042', company: '옥포기계', model: '도요타 8FBR25 (2.5t 입식)', histModel: '도요타 8FBR25 · 2.5t 입식', reportModel: '8FBR25', battery: '2023.03 · 48V 400Ah', area: '달성군 옥포읍', pin: [47.18, 63.17], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-12-16' },
-    { id: 'F-051', company: '현풍제지', model: '스미토모 2.0t 좌식', histModel: '스미토모 2.0t 좌식', reportModel: '2.0t 좌식', battery: '2022.12 · 48V 400Ah', area: '달성군 현풍읍', pin: [61.54, 70.48], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-19' },
-    { id: 'F-006', company: '세천산업', model: '도요타 7FBR15 (1.5t 입식)', histModel: '도요타 7FBR15 · 1.5t 입식', reportModel: '7FBR15', battery: '2024.06 · 48V 320Ah', area: '동구 세천동', pin: [80.00, 26.67], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-12-05' },
-    { id: 'F-045', company: '검단물류', model: '니찌유 FBR18 (1.8t 입식)', histModel: '니찌유 FBR18 · 1.8t 입식', reportModel: 'FBR18', battery: '2023.07 · 48V 320Ah', area: '북구 검단동', pin: [30.26, 59.05], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-21' }
+    { id: 'F-014', company: '성서물류', model: '도요타 7FBRS15 (1.5t 입식)', histModel: '도요타 7FBRS15 · 1.5t 입식', reportModel: '7FBRS15', battery: '2024.04 · 48V 320Ah', area: '대구 달서구 성서공단', lat: 35.8455, lng: 128.5085, act: 'qr', qrDamaged: false, loadCheckedAt: '2026-10-19' },
+    { id: 'F-021', company: '다사금속', model: '니찌유 FBR15 (1.5t 입식)', histModel: '니찌유 FBR15 · 1.5t 입식', reportModel: 'FBR15', battery: '2023.11 · 48V 280Ah', area: '대구 달성군 다사읍 문산공단', lat: 35.8690, lng: 128.4580, act: 'qr', qrDamaged: true, loadCheckedAt: '2026-10-22' },
+    { id: 'F-008', company: '칠곡냉동', model: '스미토모 1.5t 좌식', histModel: '스미토모 1.5t 좌식', reportModel: '1.5t 좌식', battery: '2022.08 · 48V 400Ah', area: '경북 칠곡군 왜관공단', lat: 35.9860, lng: 128.3970, act: 'rec', qrDamaged: false, loadCheckedAt: '2026-10-24' },
+    { id: 'F-033', company: '논공포장', model: '도요타 8FB20 (2.0t 좌식)', histModel: '도요타 8FB20 · 2.0t 좌식', reportModel: '8FB20', battery: '2023.05 · 48V 360Ah', area: '대구 달성군 논공읍 논공공단', lat: 35.7290, lng: 128.4540, act: 'rec', qrDamaged: false, loadCheckedAt: '2026-10-29' },
+    { id: 'F-019', company: '경산푸드', model: '두산 BR20S (2.0t 입식)', histModel: '두산 BR20S · 2.0t 입식', reportModel: 'BR20S', battery: '2024.01 · 48V 400Ah', area: '경북 경산시 진량읍 진량공단', lat: 35.8610, lng: 128.8280, act: 'qr', qrDamaged: false, loadCheckedAt: '2026-10-31' },
+    { id: 'F-027', company: '구미정밀', model: '도요타 7FBR18 (1.8t 입식)', histModel: '도요타 7FBR18 · 1.8t 입식', reportModel: '7FBR18', battery: '2023.09 · 48V 320Ah', area: '경북 구미시 구미국가산업단지', lat: 36.1190, lng: 128.3440, act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-12' },
+    { id: 'F-042', company: '김천기계', model: '도요타 8FBR25 (2.5t 입식)', histModel: '도요타 8FBR25 · 2.5t 입식', reportModel: '8FBR25', battery: '2023.03 · 48V 400Ah', area: '경북 김천시 김천일반산업단지', lat: 36.1398, lng: 128.1136, act: 'qr', qrDamaged: false, loadCheckedAt: '2026-12-16' },
+    { id: 'F-051', company: '영천제지', model: '스미토모 2.0t 좌식', histModel: '스미토모 2.0t 좌식', reportModel: '2.0t 좌식', battery: '2022.12 · 48V 400Ah', area: '경북 영천시 채신공단', lat: 35.9500, lng: 128.9400, act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-19' },
+    { id: 'F-006', company: '포항물류', model: '도요타 7FBR15 (1.5t 입식)', histModel: '도요타 7FBR15 · 1.5t 입식', reportModel: '7FBR15', battery: '2024.06 · 48V 320Ah', area: '경북 포항시 철강공단', lat: 36.0190, lng: 129.3435, act: 'qr', qrDamaged: false, loadCheckedAt: '2026-12-05' },
+    { id: 'F-045', company: '안동농산', model: '니찌유 FBR18 (1.8t 입식)', histModel: '니찌유 FBR18 · 1.8t 입식', reportModel: 'FBR18', battery: '2023.07 · 48V 320Ah', area: '경북 안동시 안동공단', lat: 36.5684, lng: 128.7294, act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-21' }
   ];
 
   var SEED_VISITS = {
@@ -198,7 +199,25 @@
       var raw = localStorage.getItem(LS_KEY);
       if (raw) {
         var s = JSON.parse(raw);
-        if (s && s.version === 1 && Array.isArray(s.units) && Array.isArray(s.visits) && s.units.length) return s;
+        if (s && s.version === 1 && Array.isArray(s.units) && Array.isArray(s.visits) && s.units.length) {
+          // 이전 버전(약도 % 좌표)으로 저장된 샘플 장비 → 실제 위경도·지역명으로 자동 이전 (방문 기록은 유지)
+          var migrated = false;
+          s.units.forEach(function (u) {
+            if (typeof u.lat !== 'number' || typeof u.lng !== 'number') {
+              for (var i = 0; i < SEED_UNITS.length; i++) {
+                if (SEED_UNITS[i].id === u.id) {
+                  u.lat = SEED_UNITS[i].lat; u.lng = SEED_UNITS[i].lng;
+                  u.area = SEED_UNITS[i].area; u.company = SEED_UNITS[i].company;
+                  delete u.pin;
+                  migrated = true;
+                  break;
+                }
+              }
+            }
+          });
+          if (migrated) { try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch (e) {} }
+          return s;
+        }
       }
     } catch (e) {}
     var fresh = seedState();
@@ -210,30 +229,46 @@
     catch (e) { toast('브라우저 저장 공간을 쓸 수 없어 이번 화면에만 유지돼요'); return false; }
   }
 
+  var dbPromise = null;
+  var idbLastError = null;
   function openDB() {
-    return new Promise(function (resolve, reject) {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(function (resolve, reject) {
       if (!('indexedDB' in window)) { reject(new Error('IndexedDB 없음')); return; }
       var r = indexedDB.open(DB_NAME, 1);
       r.onupgradeneeded = function () {
         var db = r.result;
         if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
       };
-      r.onsuccess = function () { resolve(r.result); };
-      r.onerror = function () { reject(r.error || new Error('IndexedDB 열기 실패')); };
+      r.onsuccess = function () {
+        var db = r.result;
+        db.onversionchange = function () { try { db.close(); } catch (e) {} dbPromise = null; };
+        resolve(db);
+      };
+      r.onerror = function () { dbPromise = null; idbLastError = r.error || new Error('IndexedDB 열기 실패'); reject(idbLastError); };
+      r.onblocked = function () { dbPromise = null; idbLastError = new Error('IndexedDB 차단'); reject(idbLastError); };
     });
+    return dbPromise;
   }
-  function idbPut(photo) {
+  function idbWait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+  function idbPut(photo, attempt) {
+    attempt = attempt || 0;
     return openDB().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(DB_STORE, 'readwrite');
         tx.objectStore(DB_STORE).put(photo);
         tx.oncomplete = function () { resolve(); };
         tx.onerror = function () { reject(tx.error); };
-        tx.onabort = function () { reject(tx.error); };
+        tx.onabort = function () { reject(tx.error || new Error('IndexedDB 쓰기 중단')); };
       });
+    }).catch(function (err) {
+      idbLastError = err || new Error('IndexedDB 쓰기 실패');
+      if (attempt < 2) { dbPromise = null; return idbWait(120).then(function () { return idbPut(photo, attempt + 1); }); }
+      throw err;
     });
   }
-  function idbGetAll() {
+  function idbGetAll(attempt) {
+    attempt = attempt || 0;
     return openDB().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(DB_STORE, 'readonly');
@@ -241,16 +276,21 @@
         req.onsuccess = function () { resolve(req.result || []); };
         req.onerror = function () { reject(req.error); };
       });
+    }).catch(function (err) {
+      idbLastError = err || new Error('IndexedDB 읽기 실패');
+      if (attempt < 2) { dbPromise = null; return idbWait(120).then(function () { return idbGetAll(attempt + 1); }); }
+      throw err;
     });
   }
   function idbDelete(id) {
     return openDB().then(function (db) {
-      return new Promise(function (resolve) {
+      return new Promise(function (resolve, reject) {
         try {
           var tx = db.transaction(DB_STORE, 'readwrite');
           tx.objectStore(DB_STORE).delete(id);
           tx.oncomplete = function () { resolve(); };
-          tx.onerror = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error); };
+          tx.onabort = function () { reject(tx.error); };
         } catch (e) { resolve(); }
       });
     });
@@ -346,7 +386,7 @@
   /* ---------------------------------------------------------------------
    * 5. UI 상태 · 토스트 · 모달 · 라우터
    * ------------------------------------------------------------------- */
-  var ui = { mapFilter: 'all', mapSel: 'F-014', mapZoom: 1, unitsFilter: 'all', unitsQuery: '', sheetSel: null };
+  var ui = { mapFilter: 'all', mapSel: 'F-014', unitsFilter: 'all', unitsQuery: '', sheetSel: null };
   var form = null;
   var navStack = [];
   var modalOnClose = null;
@@ -433,10 +473,6 @@
   /* ---------------------------------------------------------------------
    * 7. 화면 조각들
    * ------------------------------------------------------------------- */
-  function mapSvg() {
-    var t = document.getElementById('tpl-mapsvg');
-    return t ? t.innerHTML : '';
-  }
   function illSvg(sym) {
     return '<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><use href="#' + sym + '" width="200" height="120"/></svg>';
   }
@@ -486,14 +522,7 @@
     if (!list.some(function (x) { return x.u.id === ui.mapSel; })) {
       ui.mapSel = list.length ? list[0].u.id : null;
     }
-    var sel = null;
-    for (var i = 0; i < list.length; i++) if (list[i].u.id === ui.mapSel) sel = list[i];
-    var pins = list.map(function (x) {
-      var isSel = sel && x.u.id === sel.u.id;
-      return '<button class="pin-pt' + (isSel ? ' sel pin-' + x.info.cls : '') + '" style="left:' + x.u.pin[0] + '%;top:' + x.u.pin[1] + '%" data-pin="' + x.u.id + '" aria-label="' + esc(x.u.company + ' ' + x.u.id) + '">' +
-        (isSel ? '<span class="pin-label"><i></i>' + esc(x.u.company) + '</span>' : '') +
-        '<span class="pin ' + x.info.cls + '">' + icon('i-drop') + '</span></button>';
-    }).join('');
+    var sel = selFromList(list);
     var chipDef = [
       ['all', '전체', c.all, ''],
       ['late', '지연', c.late, 'dot-red'],
@@ -512,12 +541,176 @@
       '<div class="sum-right">지연 <b class="r">' + c.late + '</b> · 임박 <b class="a">' + c.soon + '</b></div></div>' +
       '<div class="chips" role="group" aria-label="상태 필터">' + chips + '</div>' +
       '<div class="map-wrap">' +
-      '<div class="map-layer" style="transform:scale(' + ui.mapZoom + ')">' + mapSvg() + pins + '<span class="me-dot" aria-hidden="true"></span></div>' +
+      '<div id="leafletMap" class="leaflet-map" role="application" aria-label="대구·경북 거래처 지도"></div>' +
       '<div class="map-meta"><i class="live-dot"></i>대구·경북 ' + c.all + '대 · ' + nowTimeKST() + ' 기준</div>' +
-      '<div class="map-ctl"><button class="ctl-btn" data-map-ctl="locate" aria-label="내 위치">' + icon('i-locate') + '</button>' +
-      '<div class="ctl-group"><button data-map-ctl="in" aria-label="확대">' + icon('i-plus') + '</button><button data-map-ctl="out" aria-label="축소">' + icon('i-minus') + '</button></div></div>' +
-      (sel ? selCardHTML(sel) : '<div class="sel-card st-gray"><div class="sel-name">표시할 장비가 없어요</div><div class="sel-meta">다른 상태 칩을 눌러 보세요</div></div>') +
+      '<div class="map-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>' +
+      '<div class="map-offline-tag" id="mapOfflineTag" hidden>오프라인 · 기본 배경</div>' +
+      '<div class="map-ctl"><button class="ctl-btn" data-map-ctl="fit" aria-label="전체 보기" title="전체 보기">' + icon('i-locate') + '</button>' +
+      '<div class="ctl-group"><button data-map-ctl="in" aria-label="확대" title="확대">' + icon('i-plus') + '</button><button data-map-ctl="out" aria-label="축소" title="축소">' + icon('i-minus') + '</button></div></div>' +
+      '<div id="selCardWrap">' + (sel ? selCardHTML(sel) : '<div class="sel-card st-gray"><div class="sel-name">표시할 장비가 없어요</div><div class="sel-meta">다른 상태 칩을 눌러 보세요</div></div>') + '</div>' +
       '</div>' + tabbar('map') + '</section>';
+  }
+
+  /* ---------- 7.1b 실제 인터랙티브 지도 (Leaflet + OpenStreetMap 타일) ---------- */
+  var TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  var mapCtx = { map: null, tiles: null, layer: null, markers: {}, selId: null, onOnline: null };
+
+  function destroyMap() {
+    if (mapCtx.onOnline) { try { window.removeEventListener('online', mapCtx.onOnline); } catch (e) {} }
+    if (mapCtx.map) { try { mapCtx.map.remove(); } catch (e) {} }
+    mapCtx.map = null; mapCtx.tiles = null; mapCtx.layer = null; mapCtx.markers = {}; mapCtx.selId = null; mapCtx.onOnline = null;
+  }
+  function hasCoords(u) {
+    return !!u && typeof u.lat === 'number' && typeof u.lng === 'number' && isFinite(u.lat) && isFinite(u.lng);
+  }
+  function selFromList(list) {
+    for (var i = 0; i < list.length; i++) if (list[i].u.id === ui.mapSel) return list[i];
+    return null;
+  }
+  function pinIconHTML(x, isSel) {
+    var cls = x.info.cls;
+    return '<div class="fc-pin pin-pt' + (isSel ? ' sel pin-' + cls : '') + '" data-pin="' + x.u.id + '" aria-label="' + esc(x.u.company + ' ' + x.u.id) + '">' +
+      (isSel ? '<span class="pin-label"><i></i>' + esc(x.u.company) + '</span>' : '') +
+      '<span class="pin ' + cls + '">' + icon('i-drop') + '</span></div>';
+  }
+  function pinIcon(x, isSel) {
+    return L.divIcon({
+      className: 'fc-marker' + (isSel ? ' sel' : ''),
+      html: pinIconHTML(x, isSel),
+      iconSize: [36, 36],
+      iconAnchor: [18, 18]
+    });
+  }
+  function bindSelCard(wrap) {
+    wrap.querySelectorAll('[data-form]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); go('#/form/' + b.getAttribute('data-form')); });
+    });
+    wrap.querySelectorAll('[data-unit]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); go('#/unit/' + b.getAttribute('data-unit')); });
+    });
+  }
+  function updateSelCard(view) {
+    var wrap = view.querySelector('#selCardWrap');
+    if (!wrap) return;
+    var sel = selFromList(filterList(ui.mapFilter, ''));
+    wrap.innerHTML = sel ? selCardHTML(sel)
+      : '<div class="sel-card st-gray"><div class="sel-name">표시할 장비가 없어요</div><div class="sel-meta">다른 상태 칩을 눌러 보세요</div></div>';
+    bindSelCard(wrap);
+  }
+  function fitVisible() {
+    if (!mapCtx.map) return;
+    var pts = [];
+    filterList(ui.mapFilter, '').forEach(function (x) { if (hasCoords(x.u)) pts.push([x.u.lat, x.u.lng]); });
+    if (!pts.length) return;
+    if (pts.length === 1) mapCtx.map.setView(pts[0], 12, { animate: false });
+    else mapCtx.map.fitBounds(L.latLngBounds(pts), {
+      paddingTopLeft: [28, 52], paddingBottomRight: [28, 172], maxZoom: 11, animate: false
+    });
+  }
+  function refreshMapMarkers(view, doFit) {
+    if (!mapCtx.map || !mapCtx.layer) return;
+    var list = filterList(ui.mapFilter, '');
+    if (!selFromList(list)) ui.mapSel = list.length ? list[0].u.id : null;
+    mapCtx.layer.clearLayers();
+    mapCtx.markers = {};
+    list.forEach(function (x) {
+      if (!hasCoords(x.u)) return;
+      var isSel = x.u.id === ui.mapSel;
+      var m = L.marker([x.u.lat, x.u.lng], {
+        icon: pinIcon(x, isSel), keyboard: false, riseOnHover: true,
+        zIndexOffset: isSel ? 1000 : 0
+      });
+      m.on('click', function () { selectPin(view, x.u.id); });
+      m.addTo(mapCtx.layer);
+      mapCtx.markers[x.u.id] = m;
+    });
+    mapCtx.selId = ui.mapSel;
+    updateSelCard(view);
+    view.querySelectorAll('[data-mf]').forEach(function (b) {
+      var on = b.getAttribute('data-mf') === ui.mapFilter;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (doFit) fitVisible();
+  }
+  function selectPin(view, id) {
+    if (!unitById(id)) return;
+    ui.mapSel = id;
+    if (mapCtx.map) {
+      var list = filterList(ui.mapFilter, '');
+      Object.keys(mapCtx.markers).forEach(function (k) {
+        var lx = null;
+        for (var i = 0; i < list.length; i++) if (list[i].u.id === k) lx = list[i];
+        if (!lx) return;
+        var m = mapCtx.markers[k];
+        m.setIcon(pinIcon(lx, k === id));
+        m.setZIndexOffset(k === id ? 1000 : 0);
+      });
+      if (mapCtx.markers[id]) {
+        mapCtx.map.panInside(mapCtx.markers[id].getLatLng(), {
+          paddingTopLeft: [30, 78], paddingBottomRight: [30, 200], animate: false
+        });
+      }
+    }
+    mapCtx.selId = id;
+    updateSelCard(view);
+  }
+  function initMap(view) {
+    var el = view.querySelector('#leafletMap');
+    if (!el) return;
+    if (typeof L === 'undefined') {
+      el.classList.add('map-offline');
+      el.innerHTML = '<div class="map-offline-msg">지도 라이브러리를 불러오지 못했어요.<br>장비 탭에서 목록을 확인해 주세요.</div>';
+      return;
+    }
+    var map = L.map(el, {
+      zoomControl: false,
+      attributionControl: false,
+      minZoom: 6,
+      maxZoom: 17,
+      zoomSnap: 1,
+      wheelPxPerZoomLevel: 90
+    });
+    mapCtx.map = map;
+    // 오프라인(navigator.onLine=false)이면 타일을 요구하지 않고 기본 배경색 + 마커만 보여준다
+    var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    var offTag = view.querySelector('#mapOfflineTag');
+    function attachTiles() {
+      if (mapCtx.tiles || !mapCtx.map) return;
+      mapCtx.tiles = L.tileLayer(TILE_URL, {
+        subdomains: 'abc',
+        minZoom: 6,
+        maxZoom: 19,
+        errorTileUrl: './vendor/tile-fallback.png',
+        attribution: '© OpenStreetMap contributors'
+      }).addTo(mapCtx.map);
+      el.classList.remove('map-is-offline');
+      if (offTag) offTag.hidden = true;
+    }
+    if (offline) {
+      mapCtx.tiles = null;
+      el.classList.add('map-is-offline');
+      if (offTag) offTag.hidden = false;
+      mapCtx.onOnline = function () {
+        window.removeEventListener('online', mapCtx.onOnline);
+        mapCtx.onOnline = null;
+        attachTiles();
+      };
+      window.addEventListener('online', mapCtx.onOnline);
+    } else {
+      attachTiles();
+    }
+    mapCtx.layer = L.layerGroup().addTo(map);
+    refreshMapMarkers(view, false);
+    fitVisible();
+    // 컨테이너 크기 확정 후 타일·마커 위치 재계산
+    setTimeout(function () { if (mapCtx.map) mapCtx.map.invalidateSize(); }, 60);
+    setTimeout(function () { if (mapCtx.map) mapCtx.map.invalidateSize(); }, 350);
+    if (typeof ResizeObserver !== 'undefined') {
+      var ro = new ResizeObserver(function () { if (mapCtx.map) mapCtx.map.invalidateSize(); });
+      ro.observe(el);
+      map.on('unload', function () { try { ro.disconnect(); } catch (e) {} });
+    }
   }
 
   /* ---------- 7.2 장비 목록 ---------- */
@@ -1043,7 +1236,7 @@
       photoCache = {};
       state = seedState();
       form = null;
-      ui.mapFilter = 'all'; ui.unitsFilter = 'all'; ui.unitsQuery = ''; ui.sheetSel = null; ui.mapSel = 'F-014'; ui.mapZoom = 1;
+      ui.mapFilter = 'all'; ui.unitsFilter = 'all'; ui.unitsQuery = ''; ui.sheetSel = null; ui.mapSel = 'F-014';
       saveState();
     });
   }
@@ -1144,7 +1337,10 @@
         return compressFile(file).then(function (res) {
           var id = 'ph-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
           var photo = { id: id, dataUrl: res.dataUrl, w: res.w, h: res.h, bytes: res.bytes, orig: res.orig, name: res.name, at: nowKST() };
-          return idbPut(photo).catch(function () {}).then(function () {
+          return idbPut(photo).catch(function (err) {
+            idbLastError = err || idbLastError;
+            toast('사진을 기기에 저장하지 못했어요 (이번 화면에만 유지돼요)');
+          }).then(function () {
             photoCache[id] = photo;
             form.photos[slotKey].push(photo);
             added++;
@@ -1164,7 +1360,7 @@
     var arr = form.photos[slotKey];
     if (!arr || !arr.length) return;
     var p = arr.pop();
-    if (p.id) { delete photoCache[p.id]; idbDelete(p.id); }
+    if (p.id) { delete photoCache[p.id]; idbDelete(p.id).catch(function () {}); }
     refreshPhotoGrid();
     toast('사진을 지웠어요');
   }
@@ -1295,20 +1491,20 @@
 
   function bindMap(view) {
     bindCommon(view);
+    initMap(view);
     view.querySelectorAll('[data-mf]').forEach(function (b) {
-      b.addEventListener('click', function () { ui.mapFilter = b.getAttribute('data-mf'); render(); });
-    });
-    view.querySelectorAll('[data-pin]').forEach(function (b) {
-      b.addEventListener('click', function () { ui.mapSel = b.getAttribute('data-pin'); render(); });
+      b.addEventListener('click', function () {
+        ui.mapFilter = b.getAttribute('data-mf');
+        refreshMapMarkers(view, true);
+      });
     });
     view.querySelectorAll('[data-map-ctl]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-map-ctl');
-        if (k === 'in') ui.mapZoom = Math.min(1.8, Math.round((ui.mapZoom + 0.2) * 10) / 10);
-        else if (k === 'out') ui.mapZoom = Math.max(1, Math.round((ui.mapZoom - 0.2) * 10) / 10);
-        else { ui.mapZoom = 1; toast('대구 달서구 기준 위치로 맞췄어요'); }
-        var layer = view.querySelector('.map-layer');
-        if (layer) layer.style.transform = 'scale(' + ui.mapZoom + ')';
+        if (!mapCtx.map) return;
+        if (k === 'in') mapCtx.map.zoomIn();
+        else if (k === 'out') mapCtx.map.zoomOut();
+        else if (k === 'fit') { fitVisible(); toast('대구·경북 전체 보기로 맞췄어요'); }
       });
     });
   }
@@ -1528,6 +1724,7 @@
    * ------------------------------------------------------------------- */
   function render() {
     var r = parseRoute();
+    destroyMap();
     document.body.classList.toggle('print-report', r.name === 'report');
     document.body.classList.toggle('print-sheet', r.name === 'sheet');
     var view = document.getElementById('view');
@@ -1563,12 +1760,19 @@
     window.addEventListener('hashchange', onHashChange);
     // 방어: 앱 안에서 route 이름이 아닌 해시(#u=...)로 들어오면 지도로 보낸다
     render();
-    // IndexedDB에 저장된 압축 사진을 메모리 캐시로 올린 뒤 다시 그린다
-    idbGetAll().then(function (list) {
-      if (!list || !list.length) return;
-      list.forEach(function (p) { photoCache[p.id] = p; });
-      render();
-    }).catch(function () {});
+    // IndexedDB에 저장된 압축 사진을 메모리 캐시로 올린 뒤 다시 그린다 (실패 시 짧게 재시도)
+    (function restorePhotos(attempt) {
+      idbGetAll().then(function (list) {
+        if (list && list.length) {
+          list.forEach(function (p) { photoCache[p.id] = p; });
+          render();
+        } else if (attempt < 2) {
+          setTimeout(function () { restorePhotos(attempt + 1); }, 350);
+        }
+      }).catch(function () {
+        if (attempt < 2) setTimeout(function () { restorePhotos(attempt + 1); }, 350);
+      });
+    })(0);
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
@@ -1581,13 +1785,31 @@
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
-    version: '1.0.1',
+    version: '1.1.0',
     getState: function () { return state; },
     getPhotoCache: function () { return photoCache; },
+    getIDBError: function () { return idbLastError ? String(idbLastError.name || idbLastError.message || idbLastError) : null; },
     todayISO: todayISO,
     counts: counts,
     unitInfo: function (id) { var x = unitById(id); return x ? x.info : null; },
     qrSvg: qrSvg,
-    render: render
+    render: render,
+    getMapInfo: function () {
+      if (!mapCtx.map) return null;
+      var c = mapCtx.map.getCenter();
+      var tiles = document.querySelectorAll('img.leaflet-tile');
+      var loaded = 0;
+      for (var i = 0; i < tiles.length; i++) if (tiles[i].complete && tiles[i].naturalWidth > 0) loaded++;
+      return {
+        zoom: mapCtx.map.getZoom(), lat: c.lat, lng: c.lng,
+        markers: Object.keys(mapCtx.markers).length,
+        tiles: tiles.length, tilesLoaded: loaded,
+        sel: ui.mapSel, filter: ui.mapFilter,
+        dragging: mapCtx.map.dragging ? mapCtx.map.dragging.enabled() : false,
+        touchZoom: mapCtx.map.touchZoom ? mapCtx.map.touchZoom.enabled() : false,
+        tileUrl: mapCtx.tiles ? mapCtx.tiles._url : ''
+      };
+    },
+    map: function () { return mapCtx.map; }
   };
 })();

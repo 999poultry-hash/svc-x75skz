@@ -68,33 +68,50 @@
   .dot-red{background:var(--red)} .dot-amber{background:var(--amber)} .dot-green{background:var(--green)}
   .chip.on{background:#111827;border-color:#111827;color:#fff;box-shadow:0 4px 10px rgb(17 24 39/.25)}
 
-  .map-wrap{position:relative;flex:1;min-height:0;margin-top:10px;overflow:hidden;border-radius:24px 24px 0 0;background:#E7ECE4;box-shadow:inset 0 1px 0 rgb(16 24 40/.05)}
-  .map-layer{position:absolute;inset:0;transform-origin:50% 52%;transition:transform .22s ease}
-  .map-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-  .map-svg text{font-family:inherit}
-  .map-meta{position:absolute;left:12px;top:12px;background:rgb(255 255 255/.93);padding:6px 10px 6px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#3E4857;box-shadow:0 2px 8px rgb(16 24 40/.12);display:flex;gap:6px;align-items:center;z-index:3;white-space:nowrap}
+  .map-wrap{position:relative;flex:1;min-height:0;margin-top:10px;overflow:hidden;border-radius:24px 24px 0 0;background:#E8EDE4;box-shadow:inset 0 1px 0 rgb(16 24 40/.05);isolation:isolate}
+  .leaflet-map{position:absolute;inset:0;z-index:0;background:#E8EDE4}
+  .leaflet-map.map-offline{display:grid;place-items:center}
+  .map-offline-msg{font-size:12.5px;font-weight:700;color:var(--sub);text-align:center;line-height:1.55;padding:20px}
+  .leaflet-container{font-family:inherit;background:#E8EDE4}
+  .leaflet-container .leaflet-tile{background:#E8EDE4}
+  .leaflet-container a{color:#2F6FDE}
+  .leaflet-marker-icon.fc-marker{background:none;border:0;outline:none}
+  .map-meta{position:absolute;left:12px;top:12px;background:rgb(255 255 255/.93);padding:6px 10px 6px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#3E4857;box-shadow:0 2px 8px rgb(16 24 40/.12);display:flex;gap:6px;align-items:center;z-index:3;white-space:nowrap;pointer-events:none}
   .live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgb(21 160 90/.2);flex:0 0 auto}
+  .map-attr{position:absolute;left:12px;top:46px;background:rgb(255 255 255/.84);padding:2px 6px;border-radius:6px;font-size:9.3px;font-weight:600;color:#5B6675;z-index:3;white-space:nowrap;letter-spacing:0;pointer-events:none}
+  .map-attr a{color:#5B6675;text-decoration:none;pointer-events:auto}
+  .map-offline-tag{position:absolute;left:12px;top:70px;background:var(--amber-soft);color:var(--amber-d);border:1px solid #F6CF98;padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:800;z-index:3;white-space:nowrap;pointer-events:none}
+  .map-offline-tag[hidden]{display:none}
+  .leaflet-map.map-is-offline{background:#E8EDE4}
   .map-ctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:8px;z-index:3;align-items:center}
   .ctl-btn{width:40px;height:40px;border-radius:13px;background:#fff;box-shadow:0 3px 10px rgb(16 24 40/.16);display:grid;place-items:center;color:#263040}
   .ctl-btn .ic{width:20px;height:20px}
+  .ctl-btn:active,.ctl-group button:active{background:var(--pri-soft)}
   .ctl-group{border-radius:13px;background:#fff;box-shadow:0 3px 10px rgb(16 24 40/.16);overflow:hidden;display:flex;flex-direction:column}
   .ctl-group button{width:40px;height:38px;display:grid;place-items:center;color:#263040}
   .ctl-group button+button{border-top:1px solid var(--line)}
   .ctl-group .ic{width:17px;height:17px}
 
-  .pin-pt{position:absolute;transform:translate(-50%,-50%);z-index:2;padding:0;border:0;background:none;line-height:0}
-  .pin-pt.sel{z-index:5}
-  .pin{position:relative;width:28px;height:28px;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;color:#fff;box-shadow:0 3px 8px rgb(16 24 40/.3)}
-  .pin .ic{width:13px;height:13px;stroke-width:2.4}
-  .pin.red{background:var(--red)} .pin.amber{background:var(--amber)} .pin.green{background:var(--green)}
-  .pin-pt.sel .pin{width:36px;height:36px;box-shadow:0 0 0 3px #fff,0 7px 16px rgb(194 43 43/.45)}
-  .pin-pt.sel .pin .ic{width:17px;height:17px}
-  .pin-pt.sel::before{content:"";position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:rgb(226 61 61/.22);animation:pulse 1.9s ease-out infinite;z-index:-1}
+  /* Leaflet divIcon 마커 (상태별 물방울 핀 + 선택 펄스 + 업체명 라벨) */
+  .fc-pin{position:absolute;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%);display:grid;place-items:center;line-height:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .fc-pin.sel{width:38px;height:38px;z-index:5}
+  .fc-pin .pin{position:relative;width:28px;height:28px;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;color:#fff;box-shadow:0 3px 8px rgb(16 24 40/.34);background:var(--green);transition:transform .14s ease}
+  .fc-pin:active .pin{transform:scale(1.08)}
+  .fc-pin .pin .ic{width:13px;height:13px;stroke-width:2.4}
+  .fc-pin .pin.red{background:var(--red)} .fc-pin .pin.amber{background:var(--amber)} .fc-pin .pin.green{background:var(--green)}
+  .fc-pin.sel .pin{width:36px;height:36px;box-shadow:0 0 0 3px #fff,0 7px 16px rgb(194 43 43/.45)}
+  .fc-pin.sel .pin .ic{width:17px;height:17px}
+  .fc-pin.sel::before{content:"";position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:rgb(226 61 61/.24);animation:pulse 1.9s ease-out infinite;z-index:-1}
+  .fc-pin.sel.pin-amber::before{background:rgb(239 139 18/.24)}
+  .fc-pin.sel.pin-green::before{background:rgb(21 160 90/.24)}
+  .fc-pin.sel.pin-amber .pin{box-shadow:0 0 0 3px #fff,0 7px 16px rgb(180 95 0/.42)}
+  .fc-pin.sel.pin-green .pin{box-shadow:0 0 0 3px #fff,0 7px 16px rgb(12 122 67/.42)}
   @keyframes pulse{0%{transform:scale(.7);opacity:.95}100%{transform:scale(1.75);opacity:0}}
-  .pin-label{position:absolute;bottom:calc(100% + 11px);left:50%;transform:translateX(-50%);background:#fff;color:#111827;font-size:12px;font-weight:800;padding:5px 10px 5px 8px;border-radius:999px;box-shadow:0 4px 12px rgb(16 24 40/.2);display:flex;align-items:center;gap:5px;white-space:nowrap}
+  .pin-label{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#fff;color:#111827;font-size:12px;font-weight:800;padding:5px 10px 5px 8px;border-radius:999px;box-shadow:0 4px 12px rgb(16 24 40/.22);display:flex;align-items:center;gap:5px;white-space:nowrap;line-height:1.15;pointer-events:none}
   .pin-label i{width:7px;height:7px;border-radius:50%;background:var(--red);flex:0 0 auto}
   .pin-label::after{content:"";position:absolute;left:50%;bottom:-3.5px;width:9px;height:9px;background:#fff;transform:translateX(-50%) rotate(45deg);border-radius:1.5px}
-  .me-dot{position:absolute;left:44.6%;top:50.2%;transform:translate(-50%,-50%);width:14px;height:14px;border-radius:50%;background:#2F80ED;border:3px solid #fff;box-shadow:0 0 0 6px rgb(47 128 237/.2),0 2px 6px rgb(16 24 40/.3);z-index:3}
+  .fc-pin.sel.pin-amber .pin-label i{background:var(--amber)}
+  .fc-pin.sel.pin-green .pin-label i{background:var(--green)}
 
   .sel-card{position:absolute;left:12px;right:12px;bottom:12px;background:#fff;border-radius:20px;padding:11px 12px 12px 18px;box-shadow:0 12px 28px rgb(16 24 40/.24);z-index:6;overflow:hidden}
   .sel-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--red)}
@@ -559,12 +576,12 @@
 }
 
 /* small refinements */
-.pin-pt.sel.pin-amber::before{background:rgb(239 139 18/.22)}
-.pin-pt.sel.pin-green::before{background:rgb(21 160 90/.22)}
-.pin-pt.sel.pin-amber .pin{box-shadow:0 0 0 3px #fff,0 7px 16px rgb(180 95 0/.42)}
-.pin-pt.sel.pin-green .pin{box-shadow:0 0 0 3px #fff,0 7px 16px rgb(12 122 67/.42)}
-.pin-pt.sel.pin-amber .pin-label i{background:var(--amber)}
-.pin-pt.sel.pin-green .pin-label i{background:var(--green)}
+.fc-pin.sel.pin-amber::before{background:rgb(239 139 18/.22)}
+.fc-pin.sel.pin-green::before{background:rgb(21 160 90/.22)}
+.fc-pin.sel.pin-amber .pin{box-shadow:0 0 0 3px #fff,0 7px 16px rgb(180 95 0/.42)}
+.fc-pin.sel.pin-green .pin{box-shadow:0 0 0 3px #fff,0 7px 16px rgb(12 122 67/.42)}
+.fc-pin.sel.pin-amber .pin-label i{background:var(--amber)}
+.fc-pin.sel.pin-green .pin-label i{background:var(--green)}
 .sel-card.st-amber::before{background:var(--amber)}
 .sel-card.st-green::before{background:var(--green)}
 .sel-card.st-gray::before{background:#9CA3AF}
