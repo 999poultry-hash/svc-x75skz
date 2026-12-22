@@ -1,0 +1,1593 @@
+/* =========================================================================
+ * 포크케어 (ForkCare) — 현장 정기 방문·증류수·점검 관리 PWA 프로토타입
+ * 서버 비용 0원: localStorage(장비·방문기록 메타) + IndexedDB(압축 사진)
+ * 디자인: work/care-app-v2 확정 v2 시안 (색상·폰트·레이아웃 계승)
+ * ========================================================================= */
+(function () {
+  'use strict';
+
+  var APP_BASE = 'https://999poultry-hash.github.io/svc-x75skz/forkcare/';
+  var LS_KEY = 'forkcare.state.v1';
+  var DB_NAME = 'forkcare-photos';
+  var DB_STORE = 'photos';
+  var CYCLE_DAYS = 28;        // 정기 방문 주기 (4주)
+  var LOAD_CHECK_DAYS = 56;   // 부하 전압 점검 주기 (약 2달)
+  var SOON_DAYS = 7;          // 임박 기준 (D-7 이내)
+  var STAFF = '김기사';
+  var WORK_TYPES = ['증류수 보충', '정기점검', '셀·충전기', '긴급수리'];
+  var WORK_ORDER = ['정기점검', '증류수 보충', '셀·충전기', '긴급수리'];
+  var WORK_SHORT = { '증류수 보충': '증류수', '정기점검': '정기점검', '셀·충전기': '셀·충전기', '긴급수리': '긴급수리' };
+  var GREASE_PARTS = ['구동부', '엑슬', '마스트', '사이드쉬프트'];
+  var TIRE_OPTS = ['양호', '주의', '교체임박'];
+  var SLOTS = [
+    { k: 'all', label: '전체 사진', ill: 'ill-forklift' },
+    { k: 'before', label: '작업 전', ill: 'ill-bat-before' },
+    { k: 'after', label: '작업 후', ill: 'ill-bat-after' },
+    { k: 'tire', label: '타이어 사진', ill: 'ill-tire' }
+  ];
+
+  /* ---------------------------------------------------------------------
+   * 1. 샘플 데이터 (가상의 대구·경북 10곳만 — 실제 거래처·개인정보 없음)
+   * ------------------------------------------------------------------- */
+  var SEED_UNITS = [
+    { id: 'F-014', company: '성서물류', model: '도요타 7FBRS15 (1.5t 입식)', histModel: '도요타 7FBRS15 · 1.5t 입식', reportModel: '7FBRS15', battery: '2024.04 · 48V 320Ah', area: '달서구 성서공단', pin: [35.90, 49.52], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-10-19' },
+    { id: 'F-021', company: '다사금속', model: '니찌유 FBR15 (1.5t 입식)', histModel: '니찌유 FBR15 · 1.5t 입식', reportModel: 'FBR15', battery: '2023.11 · 48V 280Ah', area: '달성군 다사읍 문산공단', pin: [23.59, 34.29], act: 'qr', qrDamaged: true, loadCheckedAt: '2026-10-22' },
+    { id: 'F-008', company: '칠곡냉동', model: '스미토모 1.5t 좌식', histModel: '스미토모 1.5t 좌식', reportModel: '1.5t 좌식', battery: '2022.08 · 48V 400Ah', area: '북구 칠곡읍', pin: [52.56, 15.87], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-10-24' },
+    { id: 'F-033', company: '논공포장', model: '도요타 8FB20 (2.0t 좌식)', histModel: '도요타 8FB20 · 2.0t 좌식', reportModel: '8FB20', battery: '2023.05 · 48V 360Ah', area: '달성군 논공읍', pin: [17.95, 66.35], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-10-29' },
+    { id: 'F-019', company: '경산푸드', model: '두산 BR20S (2.0t 입식)', histModel: '두산 BR20S · 2.0t 입식', reportModel: 'BR20S', battery: '2024.01 · 48V 400Ah', area: '경산시 진량읍', pin: [89.23, 48.57], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-10-31' },
+    { id: 'F-027', company: '화원철강', model: '도요타 7FBR18 (1.8t 입식)', histModel: '도요타 7FBR18 · 1.8t 입식', reportModel: '7FBR18', battery: '2023.09 · 48V 320Ah', area: '달성군 화원읍', pin: [30.26, 69.52], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-12' },
+    { id: 'F-042', company: '옥포기계', model: '도요타 8FBR25 (2.5t 입식)', histModel: '도요타 8FBR25 · 2.5t 입식', reportModel: '8FBR25', battery: '2023.03 · 48V 400Ah', area: '달성군 옥포읍', pin: [47.18, 63.17], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-12-16' },
+    { id: 'F-051', company: '현풍제지', model: '스미토모 2.0t 좌식', histModel: '스미토모 2.0t 좌식', reportModel: '2.0t 좌식', battery: '2022.12 · 48V 400Ah', area: '달성군 현풍읍', pin: [61.54, 70.48], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-19' },
+    { id: 'F-006', company: '세천산업', model: '도요타 7FBR15 (1.5t 입식)', histModel: '도요타 7FBR15 · 1.5t 입식', reportModel: '7FBR15', battery: '2024.06 · 48V 320Ah', area: '동구 세천동', pin: [80.00, 26.67], act: 'qr', qrDamaged: false, loadCheckedAt: '2026-12-05' },
+    { id: 'F-045', company: '검단물류', model: '니찌유 FBR18 (1.8t 입식)', histModel: '니찌유 FBR18 · 1.8t 입식', reportModel: 'FBR18', battery: '2023.07 · 48V 320Ah', area: '북구 검단동', pin: [30.26, 59.05], act: 'rec', qrDamaged: false, loadCheckedAt: '2026-12-21' }
+  ];
+
+  var SEED_VISITS = {
+    'F-014': [
+      ['2026-09-21T10:20', 15, 48.1, 46.8, 7840, '양호', ['구동부', '엑슬', '마스트', '사이드쉬프트'], [['all', 'ill-forklift']]],
+      ['2026-10-19T11:05', 10, 48.4, 46.4, 8120, '양호', ['구동부', '엑슬'], [['all', 'ill-bat-before']]],
+      ['2026-11-16T15:10', 10, 48.2, null, 8380, '주의', ['구동부', '엑슬', '마스트'], [['all', 'ill-forklift'], ['after', 'ill-bat-after']]]
+    ],
+    'F-021': [
+      ['2026-09-24T09:40', 5, 48.0, 46.0, 5210, '주의', ['구동부'], [['before', 'ill-bat-before']]],
+      ['2026-10-22T14:15', 5, 47.8, 45.6, 5480, '주의', ['구동부', '엑슬'], [['after', 'ill-bat-after']]],
+      ['2026-11-19T10:30', 5, 47.6, null, 5720, '교체임박', ['구동부'], [['all', 'ill-forklift']]]
+    ],
+    'F-008': [
+      ['2026-09-26T13:20', 10, 48.1, 46.9, 9100, '양호', ['구동부', '엑슬', '마스트', '사이드쉬프트'], [['after', 'ill-bat-after']]],
+      ['2026-10-24T09:50', 10, 48.0, 46.5, 9400, '양호', ['구동부', '마스트'], [['all', 'ill-forklift']]],
+      ['2026-11-21T16:05', 10, 47.9, null, 9690, '주의', ['구동부'], [['before', 'ill-bat-before']]]
+    ],
+    'F-033': [
+      ['2026-09-03T10:10', 10, 48.2, 46.2, 4290, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-10-01T15:30', 10, 48.1, 46.2, 4580, '양호', ['구동부', '엑슬', '마스트'], [['after', 'ill-bat-after']]],
+      ['2026-10-29T11:40', 10, 48.1, 46.0, 4890, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-11-26T14:20', 10, 48.1, null, 5180, '양호', ['구동부', '엑슬'], [['before', 'ill-bat-before']]]
+    ],
+    'F-019': [
+      ['2026-09-05T10:00', 15, 48.5, 46.2, 2750, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-10-03T10:40', 15, 48.4, 46.1, 3020, '양호', ['구동부', '엑슬', '마스트'], [['after', 'ill-bat-after']]],
+      ['2026-10-31T13:10', 15, 48.4, 46.0, 3310, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-11-28T15:25', 15, 48.4, null, 3590, '양호', ['구동부', '엑슬', '마스트'], [['before', 'ill-bat-before']]]
+    ],
+    'F-027': [
+      ['2026-09-19T10:20', 10, 48.3, 46.4, 5880, '양호', ['구동부', '마스트'], [['all', 'ill-forklift']]],
+      ['2026-10-17T09:30', 10, 48.2, 46.3, 6150, '양호', ['구동부', '엑슬', '마스트'], [['after', 'ill-bat-after']]],
+      ['2026-11-14T11:15', 10, 48.3, null, 6420, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-12-12T14:05', 10, 48.3, 46.2, 6690, '양호', ['구동부', '엑슬', '마스트', '사이드쉬프트'], [['all', 'ill-forklift'], ['tire', 'ill-tire']]]
+    ],
+    'F-042': [
+      ['2026-09-23T10:00', 5, 48.4, 46.6, 2200, '양호', ['구동부'], [['all', 'ill-forklift']]],
+      ['2026-10-21T13:20', 5, 48.3, 46.5, 2440, '양호', ['구동부', '마스트'], [['after', 'ill-bat-after']]],
+      ['2026-11-18T10:50', 5, 48.3, null, 2660, '양호', ['구동부', '마스트'], [['all', 'ill-forklift']]],
+      ['2026-12-16T15:45', 5, 48.3, 46.4, 2900, '양호', ['구동부', '마스트'], [['before', 'ill-bat-before']]]
+    ],
+    'F-051': [
+      ['2026-09-26T09:20', 10, 48.6, 46.8, 7100, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-10-24T10:10', 10, 48.5, 46.6, 7380, '양호', ['구동부', '엑슬'], [['after', 'ill-bat-after']]],
+      ['2026-11-21T14:40', 10, 48.5, null, 7660, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-12-19T11:25', 10, 48.5, 46.5, 7940, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]]
+    ],
+    'F-006': [
+      ['2026-09-10T10:30', 10, 48.3, 46.2, 1120, '양호', ['구동부'], [['all', 'ill-forklift']]],
+      ['2026-10-08T14:00', 10, 48.2, 46.1, 1390, '양호', ['구동부', '엑슬'], [['after', 'ill-bat-after']]],
+      ['2026-11-05T10:15', 10, 48.2, null, 1660, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-12-05T15:35', 10, 48.2, 46.0, 1950, '양호', ['구동부', '엑슬'], [['before', 'ill-bat-before']]]
+    ],
+    'F-045': [
+      ['2026-09-28T11:00', 5, 48.5, 46.3, 4060, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-10-26T09:45', 5, 48.4, 46.2, 4320, '양호', ['구동부', '엑슬', '마스트'], [['after', 'ill-bat-after']]],
+      ['2026-11-23T13:30', 5, 48.4, null, 4580, '양호', ['구동부', '엑슬'], [['all', 'ill-forklift']]],
+      ['2026-12-21T16:10', 5, 48.4, 46.3, 4850, '양호', ['구동부', '엑슬', '마스트'], [['all', 'ill-forklift']]]
+    ]
+  };
+
+  function seedState() {
+    var units = JSON.parse(JSON.stringify(SEED_UNITS));
+    var visits = [];
+    units.forEach(function (u) {
+      (SEED_VISITS[u.id] || []).forEach(function (row, i) {
+        visits.push({
+          id: 'v-' + u.id.replace('F-', '').toLowerCase() + '-' + (i + 1),
+          unitId: u.id,
+          at: row[0],
+          water: row[1],
+          work: ['정기점검', '증류수 보충'],
+          base: row[2],
+          load: row[3],
+          hours: row[4],
+          tire: row[5],
+          grease: row[6],
+          qrDamaged: false,
+          photos: row[7].map(function (p) { return { slot: p[0], ill: p[1] }; }),
+          by: STAFF,
+          seed: true
+        });
+      });
+    });
+    return { version: 1, units: units, visits: visits };
+  }
+
+  /* ---------------------------------------------------------------------
+   * 2. 유틸 (날짜는 항상 Asia/Seoul 기준)
+   * ------------------------------------------------------------------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dateOnly(s) { return String(s || '').slice(0, 10); }
+  function dateToUTC(iso) { var p = iso.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+  function diffDays(a, b) { return Math.round((dateToUTC(b) - dateToUTC(a)) / 86400000); }
+  function addDays(iso, n) {
+    var d = new Date(dateToUTC(iso) + n * 86400000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  }
+  function md(iso) { var p = String(iso).split('-'); return (+p[1]) + '/' + (+p[2]); }
+  function weekdayKOR(iso) { return '일월화수목금토'[new Date(dateToUTC(iso)).getUTCDay()]; }
+  function todayISO() {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  }
+  function nowKST() {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(' ', 'T').slice(0, 16);
+  }
+  function nowTimeKST() { return nowKST().slice(11, 16); }
+  function fmtStamp(at) { return dateOnly(at).replace(/-/g, '.') + ' ' + (at.slice(11, 16) || '09:00'); }
+  function fmtV(n) { return (Math.round(Number(n) * 10) / 10).toFixed(1); }
+  function fmtNum(n) { return Number(n).toLocaleString('en-US'); }
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.max(1, Math.round(n / 1024)) + 'KB';
+    return n + 'B';
+  }
+  function waterText(v) { return v.water === 20 ? '20L+' : v.water + 'L'; }
+  function workText(work) {
+    var arr = WORK_ORDER.filter(function (t) { return (work || []).indexOf(t) >= 0; });
+    return arr.map(function (t) { return WORK_SHORT[t] || t; }).join('·');
+  }
+  function reportTitle(v) {
+    var w = v.work || [];
+    if (w.indexOf('정기점검') >= 0) return '정기점검 완료';
+    if (w.indexOf('긴급수리') >= 0) return '긴급수리 완료';
+    if (w.indexOf('셀·충전기') >= 0) return '셀·충전기 점검 완료';
+    return '증류수 보충 완료';
+  }
+  function parseNum(str) {
+    var t = String(str == null ? '' : str).replace(/[,\s]/g, '');
+    if (!t) return null;
+    var n = Number(t);
+    return isFinite(n) ? n : NaN;
+  }
+  function slotDef(k) {
+    for (var i = 0; i < SLOTS.length; i++) if (SLOTS[i].k === k) return SLOTS[i];
+    return { k: k, label: '사진' };
+  }
+  function badgeColor(cls) { return cls === 'red' ? 'red' : cls === 'amber' ? 'amber' : cls === 'green' ? 'green' : 'blue'; }
+  function icon(id) { return '<svg class="ic"><use href="#' + id + '"/></svg>'; }
+
+  /* ---------------------------------------------------------------------
+   * 3. 저장 (localStorage + IndexedDB)
+   * ------------------------------------------------------------------- */
+  var state = null;
+  var photoCache = {};
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && s.version === 1 && Array.isArray(s.units) && Array.isArray(s.visits) && s.units.length) return s;
+      }
+    } catch (e) {}
+    var fresh = seedState();
+    try { localStorage.setItem(LS_KEY, JSON.stringify(fresh)); } catch (e) {}
+    return fresh;
+  }
+  function saveState() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); return true; }
+    catch (e) { toast('브라우저 저장 공간을 쓸 수 없어 이번 화면에만 유지돼요'); return false; }
+  }
+
+  function openDB() {
+    return new Promise(function (resolve, reject) {
+      if (!('indexedDB' in window)) { reject(new Error('IndexedDB 없음')); return; }
+      var r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = function () {
+        var db = r.result;
+        if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
+      };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('IndexedDB 열기 실패')); };
+    });
+  }
+  function idbPut(photo) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(photo);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+        tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+  function idbGetAll() {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(DB_STORE, 'readonly');
+        var req = tx.objectStore(DB_STORE).getAll();
+        req.onsuccess = function () { resolve(req.result || []); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+  function idbDelete(id) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(DB_STORE, 'readwrite');
+          tx.objectStore(DB_STORE).delete(id);
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    });
+  }
+  function idbClear() {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(DB_STORE, 'readwrite');
+          tx.objectStore(DB_STORE).clear();
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 4. 상태 계산 (상태·카운트·기간)
+   * ------------------------------------------------------------------- */
+  function unitById(id) {
+    for (var i = 0; i < state.units.length; i++) {
+      if (state.units[i].id === id) return { u: state.units[i], info: unitInfo(state.units[i]) };
+    }
+    return null;
+  }
+  function visitsOf(unitId) {
+    return state.visits.filter(function (v) { return v.unitId === unitId; })
+      .sort(function (a, b) { return b.at.localeCompare(a.at); });
+  }
+  function lastVisitOf(unitId) {
+    var arr = visitsOf(unitId);
+    return arr.length ? arr[0] : null;
+  }
+  function unitInfo(u) {
+    var arr = visitsOf(u.id);
+    var last = arr.length ? arr[0] : null;
+    if (!last) {
+      return { code: 'none', cls: 'gray', badge: '기록 없음', daysLeft: null, last: null, due: null, count: 0, totalWater: 0, lastVoltage: null, doneToday: false };
+    }
+    var lastDate = dateOnly(last.at);
+    var due = addDays(lastDate, CYCLE_DAYS);
+    var dLeft = diffDays(todayISO(), due);
+    var code, badge, cls;
+    if (dLeft < 0) { code = 'late'; cls = 'red'; badge = '지연 D+' + (-dLeft); }
+    else if (dLeft <= SOON_DAYS) { code = 'soon'; cls = 'amber'; badge = '임박 D-' + dLeft; }
+    else { code = 'ok'; cls = 'green'; badge = '여유 D-' + dLeft; }
+    var total = arr.reduce(function (a, v) { return a + (Number(v.water) || 0); }, 0);
+    var lv = null;
+    for (var i = 0; i < arr.length; i++) { if (arr[i].base != null) { lv = arr[i].base; break; } }
+    return { code: code, cls: cls, badge: badge, daysLeft: dLeft, last: last, due: due, count: arr.length, totalWater: total, lastVoltage: lv, doneToday: lastDate === todayISO() };
+  }
+  function counts() {
+    var c = { all: state.units.length, late: 0, soon: 0, ok: 0, dmg: 0, todayNeed: 0 };
+    state.units.forEach(function (u) {
+      var i = unitInfo(u);
+      if (i.code === 'late') c.late++;
+      else if (i.code === 'soon') c.soon++;
+      else if (i.code === 'ok') c.ok++;
+      if (u.qrDamaged) c.dmg++;
+    });
+    c.todayNeed = c.late + c.soon;
+    return c;
+  }
+  function filterList(kind, q) {
+    q = String(q || '').trim().toLowerCase();
+    return state.units.map(function (u) { return { u: u, info: unitInfo(u) }; }).filter(function (x) {
+      var i = x.info;
+      if (kind === 'late' && i.code !== 'late') return false;
+      if (kind === 'soon' && i.code !== 'soon') return false;
+      if (kind === 'ok' && i.code !== 'ok') return false;
+      if (kind === 'dmg' && !x.u.qrDamaged) return false;
+      if (q) {
+        var hay = (x.u.id + ' ' + x.u.company + ' ' + x.u.model + ' ' + x.u.area + ' ' + x.u.histModel).toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+  }
+  function loadCheckDue(u) {
+    if (!u.loadCheckedAt) return true;
+    return diffDays(u.loadCheckedAt, todayISO()) >= LOAD_CHECK_DAYS;
+  }
+  function monthlyAvgHours(ascVisits) {
+    var pts = ascVisits.filter(function (v) { return v.hours != null; });
+    if (pts.length < 2) return null;
+    var first = pts[0], last = pts[pts.length - 1];
+    var days = diffDays(dateOnly(first.at), dateOnly(last.at));
+    if (days <= 0) return null;
+    return Math.round((last.hours - first.hours) / days * 30.44);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 5. UI 상태 · 토스트 · 모달 · 라우터
+   * ------------------------------------------------------------------- */
+  var ui = { mapFilter: 'all', mapSel: 'F-014', mapZoom: 1, unitsFilter: 'all', unitsQuery: '', sheetSel: null };
+  var form = null;
+  var navStack = [];
+  var modalOnClose = null;
+  var toastTimer = null;
+
+  function toast(msg) {
+    var el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2800);
+  }
+  function showModal(html, onClose) {
+    modalOnClose = onClose || null;
+    var root = document.getElementById('modal-root');
+    root.innerHTML = html;
+    var m = root.firstElementChild;
+    if (m) {
+      m.addEventListener('click', function (e) {
+        if (e.target === m) { closeModal(); return; }
+        var c = e.target.closest ? e.target.closest('[data-close]') : null;
+        if (c) closeModal();
+      });
+    }
+    document.body.classList.add('modal-open');
+  }
+  function closeModal() {
+    var root = document.getElementById('modal-root');
+    if (!root || !root.innerHTML) return;
+    var cb = modalOnClose;
+    modalOnClose = null;
+    if (cb) { try { cb(); } catch (e) {} }
+    root.innerHTML = '';
+    document.body.classList.remove('modal-open');
+  }
+
+  function routeKey() { return (location.hash || '#/map'); }
+  function parseRoute() {
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    var qi = h.indexOf('?');
+    if (qi >= 0) h = h.slice(0, qi);
+    var seg = h.split('/').filter(Boolean).map(decodeURIComponent);
+    var name = seg[0] || 'map';
+    if (name === 'unit' && seg[1]) return { name: 'unit', id: seg[1] };
+    if (name === 'form' && seg[1]) return { name: 'form', id: seg[1] };
+    if (name === 'report' && seg[1]) return { name: 'report', id: seg[1] };
+    if (name === 'units' || name === 'history' || name === 'sheet' || name === 'map') return { name: name };
+    return { name: 'map' };
+  }
+  function go(hash) {
+    if (location.hash === hash) render();
+    else location.hash = hash;
+  }
+  function backTo(fallback) {
+    if (navStack.length > 1) history.back();
+    else go(fallback);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 6. QR 코드 (qrcode-generator: 실제로 스캔 가능한 QR)
+   * ------------------------------------------------------------------- */
+  function qrSvg(text) {
+    try {
+      var qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      var n = qr.getModuleCount();
+      var pad = 2;
+      var d = '';
+      for (var r = 0; r < n; r++) {
+        for (var c = 0; c < n; c++) {
+          if (qr.isDark(r, c)) d += 'M' + (c + pad) + ' ' + (r + pad) + 'h1v1h-1z';
+        }
+      }
+      return '<svg viewBox="0 0 ' + (n + pad * 2) + ' ' + (n + pad * 2) + '" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" role="img" aria-label="QR 코드">' +
+        '<rect width="100%" height="100%" fill="#fff"/><path d="' + d + '" fill="#111827"/></svg>';
+    } catch (e) {
+      return '<div style="display:grid;place-items:center;height:100%;font-size:11px;color:#98A2B3;font-weight:700">QR 생성 실패</div>';
+    }
+  }
+  function unitQRUrl(id) { return APP_BASE + '#/unit/' + id; }
+
+  /* ---------------------------------------------------------------------
+   * 7. 화면 조각들
+   * ------------------------------------------------------------------- */
+  function mapSvg() {
+    var t = document.getElementById('tpl-mapsvg');
+    return t ? t.innerHTML : '';
+  }
+  function illSvg(sym) {
+    return '<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><use href="#' + sym + '" width="200" height="120"/></svg>';
+  }
+  function forkThumb() {
+    return '<svg viewBox="42 16 112 98" preserveAspectRatio="xMidYMid slice"><use href="#ill-forklift" width="200" height="120"/></svg>';
+  }
+  function photoArtHTML(p) {
+    if (p.id && photoCache[p.id]) return '<img src="' + photoCache[p.id].dataUrl + '" alt="">';
+    if (p.ill) return illSvg(p.ill);
+    return illSvg('ill-forklift');
+  }
+  function tabbar(active) {
+    return '<nav class="tabbar" aria-label="하단 메뉴">' +
+      '<button class="tab' + (active === 'map' ? ' on' : '') + '" data-nav="map">' + icon('i-map') + '<span>지도</span></button>' +
+      '<button class="tab' + (active === 'units' ? ' on' : '') + '" data-nav="units">' + icon('i-grid') + '<span>장비</span></button>' +
+      '<button class="tab qr" data-nav="scan"><span class="qr-fab">' + icon('i-qr') + '</span><span class="qr-lbl">QR 스캔</span></button>' +
+      '<button class="tab' + (active === 'history' ? ' on' : '') + '" data-nav="history">' + icon('i-clock') + '<span>이력</span></button>' +
+      '</nav>';
+  }
+  function notFound(msg) {
+    return '<section class="screen">' +
+      '<header class="topbar"><button class="icon-btn" data-back="#/map" aria-label="뒤로">' + icon('i-back') + '</button><div class="topbar-title">포크케어</div></header>' +
+      '<div class="notfound"><b>' + esc(msg || '장비를 찾을 수 없어요') + '</b><span>목록으로 돌아가 다시 선택해 주세요.</span>' +
+      '<button data-goto="#/units">장비 목록으로</button></div>' + tabbar('units') + '</section>';
+  }
+
+  /* ---------- 7.1 지도 홈 ---------- */
+  function selCardHTML(x) {
+    var u = x.u, info = x.info, last = info.last;
+    var meta = last
+      ? '최근 방문 ' + md(dateOnly(last.at)) + ' · ' + waterText(last) + ' · ' + (last.base != null ? fmtV(last.base) + 'V' : '–') + ' · 담당 ' + STAFF
+      : '방문 기록 없음 · 담당 ' + STAFF;
+    return '<div class="sel-card st-' + info.cls + '">' +
+      '<div class="sel-name">' + esc(u.company) + ' <span class="badge badge-' + badgeColor(info.cls) + '">' + info.badge + '</span>' +
+      (u.qrDamaged ? ' <span class="badge badge-dmg">' + icon('i-alert') + 'QR 손상</span>' : '') + '</div>' +
+      '<div class="sel-sub">' + u.id + ' · ' + esc(u.histModel) + '</div>' +
+      '<div class="sel-meta">' + esc(meta) + '</div>' +
+      '<div class="sel-actions">' +
+      '<button class="btn btn-primary" data-form="' + u.id + '">' + icon('i-drop') + '방문 기록</button>' +
+      '<button class="btn btn-soft" data-unit="' + u.id + '">' + icon('i-clock') + '이력</button>' +
+      '</div></div>';
+  }
+  function viewMap() {
+    var c = counts();
+    var today = todayISO();
+    var list = filterList(ui.mapFilter, '');
+    if (!list.some(function (x) { return x.u.id === ui.mapSel; })) {
+      ui.mapSel = list.length ? list[0].u.id : null;
+    }
+    var sel = null;
+    for (var i = 0; i < list.length; i++) if (list[i].u.id === ui.mapSel) sel = list[i];
+    var pins = list.map(function (x) {
+      var isSel = sel && x.u.id === sel.u.id;
+      return '<button class="pin-pt' + (isSel ? ' sel pin-' + x.info.cls : '') + '" style="left:' + x.u.pin[0] + '%;top:' + x.u.pin[1] + '%" data-pin="' + x.u.id + '" aria-label="' + esc(x.u.company + ' ' + x.u.id) + '">' +
+        (isSel ? '<span class="pin-label"><i></i>' + esc(x.u.company) + '</span>' : '') +
+        '<span class="pin ' + x.info.cls + '">' + icon('i-drop') + '</span></button>';
+    }).join('');
+    var chipDef = [
+      ['all', '전체', c.all, ''],
+      ['late', '지연', c.late, 'dot-red'],
+      ['soon', '임박', c.soon, 'dot-amber'],
+      ['ok', '여유', c.ok, 'dot-green']
+    ];
+    var chips = chipDef.map(function (d) {
+      return '<button class="chip' + (ui.mapFilter === d[0] ? ' on' : '') + '" data-mf="' + d[0] + '" aria-pressed="' + (ui.mapFilter === d[0]) + '">' +
+        (d[3] ? '<i class="dot ' + d[3] + '"></i>' : '') + d[1] + ' <b>' + d[2] + '</b></button>';
+    }).join('');
+    return '<section class="screen screen-map">' +
+      '<header class="map-head"><div class="brand"><span class="brand-mark">' + icon('i-fork') + '</span>' +
+      '<div><div class="brand-name">포크케어</div><div class="brand-sub">대구·경북 정기관리</div></div></div>' +
+      '<div class="head-right"><span class="today-chip">' + md(today) + ' ' + weekdayKOR(today) + '</span><span class="avatar">김</span></div></header>' +
+      '<div class="map-summary"><div class="sum-left"><span class="sum-cap">오늘 챙길 곳</span><b class="sum-num">' + c.todayNeed + '</b><span class="sum-unit">곳</span></div>' +
+      '<div class="sum-right">지연 <b class="r">' + c.late + '</b> · 임박 <b class="a">' + c.soon + '</b></div></div>' +
+      '<div class="chips" role="group" aria-label="상태 필터">' + chips + '</div>' +
+      '<div class="map-wrap">' +
+      '<div class="map-layer" style="transform:scale(' + ui.mapZoom + ')">' + mapSvg() + pins + '<span class="me-dot" aria-hidden="true"></span></div>' +
+      '<div class="map-meta"><i class="live-dot"></i>대구·경북 ' + c.all + '대 · ' + nowTimeKST() + ' 기준</div>' +
+      '<div class="map-ctl"><button class="ctl-btn" data-map-ctl="locate" aria-label="내 위치">' + icon('i-locate') + '</button>' +
+      '<div class="ctl-group"><button data-map-ctl="in" aria-label="확대">' + icon('i-plus') + '</button><button data-map-ctl="out" aria-label="축소">' + icon('i-minus') + '</button></div></div>' +
+      (sel ? selCardHTML(sel) : '<div class="sel-card st-gray"><div class="sel-name">표시할 장비가 없어요</div><div class="sel-meta">다른 상태 칩을 눌러 보세요</div></div>') +
+      '</div>' + tabbar('map') + '</section>';
+  }
+
+  /* ---------- 7.2 장비 목록 ---------- */
+  function unitCardHTML(x) {
+    var u = x.u, info = x.info, last = info.last;
+    var rec = last
+      ? '최근 ' + md(dateOnly(last.at)) + ' · ' + waterText(last) + ' · ' + (last.base != null ? fmtV(last.base) + 'V' : '–')
+      : '방문 기록 없음';
+    var act = u.act === 'qr' ? 'qr' : 'rec';
+    var actCls = act === 'qr' ? (u.qrDamaged ? 'unit-act dmg' : 'unit-act') : 'unit-act rec';
+    var actLabel = act === 'qr' ? 'QR' : '기록';
+    var actIcon = act === 'qr' ? 'i-qr' : 'i-doc';
+    return '<article class="unit-card st-' + info.cls + '" data-open-unit="' + u.id + '">' +
+      '<div class="unit-main"><div class="unit-r1"><span class="unit-id">' + u.id + '</span>' +
+      '<span class="badge badge-' + badgeColor(info.cls) + '">' + info.badge + '</span>' +
+      (u.qrDamaged ? '<span class="badge badge-dmg">' + icon('i-alert') + 'QR 손상</span>' : '') +
+      '</div><div class="unit-co"><b>' + esc(u.company) + '</b><i>·</i>' + esc(u.model) + '</div>' +
+      '<div class="unit-recent">' + icon('i-clock') + esc(rec) + '</div></div>' +
+      '<button class="' + actCls + '" data-unit-act="' + act + '" data-id="' + u.id + '" aria-label="' + u.id + ' ' + (act === 'qr' ? 'QR 스티커' : '방문 기록') + '">' + icon(actIcon) + '<span>' + actLabel + '</span></button>' +
+      '</article>';
+  }
+  function viewUnits() {
+    var c = counts();
+    var list = filterList(ui.unitsFilter, ui.unitsQuery);
+    var defs = [
+      ['all', '전체', c.all, '', ''],
+      ['late', '지연', c.late, 'dot-red', ''],
+      ['soon', '임박', c.soon, 'dot-amber', ''],
+      ['ok', '여유', c.ok, 'dot-green', ''],
+      ['dmg', 'QR손상', c.dmg, 'dot-amber', ' warn']
+    ];
+    var chips = defs.map(function (d) {
+      return '<button class="uc-chip' + d[4] + (ui.unitsFilter === d[0] ? ' on' : '') + '" data-uf="' + d[0] + '" aria-pressed="' + (ui.unitsFilter === d[0]) + '">' +
+        (d[3] ? '<i class="dot ' + d[3] + '"></i>' : '') + d[1] + ' <b>' + d[2] + '</b></button>';
+    }).join('');
+    return '<section class="screen screen-units">' +
+      '<header class="units-head"><div class="units-title">장비 목록 <small>대구·경북 ' + c.all + '대</small></div>' +
+      '<button class="head-qr-btn" data-goto="#/sheet">' + icon('i-qr') + 'QR 시트</button></header>' +
+      '<label class="searchbar" role="search">' + icon('i-search') + '<input id="unitSearch" type="search" autocomplete="off" placeholder="업체명 · 장비번호 · 모델 검색" value="' + esc(ui.unitsQuery) + '" aria-label="업체명 · 장비번호 · 모델 검색"></label>' +
+      '<div class="uc-chips" role="group" aria-label="건수 필터">' + chips + '</div>' +
+      '<div class="unit-list">' + (list.length ? list.map(unitCardHTML).join('') : '<div class="empty-msg">조건에 맞는 장비가 없어요</div>') + '</div>' +
+      tabbar('units') + '</section>';
+  }
+
+  /* ---------- 7.3 장비별 이력 ---------- */
+  function voltageChart(ascVisits) {
+    var pts = ascVisits.filter(function (v) { return v.base != null && !isNaN(Number(v.base)); }).slice(-6);
+    if (!pts.length) return '<div class="chart-empty">아직 전압 기록이 없어요</div>';
+    var vals = pts.map(function (v) { return Number(v.base); });
+    var minV = Math.min(48.0, Math.min.apply(null, vals)) - 0.4;
+    var maxV = Math.max.apply(null, vals) + 0.4;
+    if (maxV - minV < 1.2) maxV = minV + 1.2;
+    var X0 = 36, X1 = 298, YT = 22, YB = 78;
+    function Y(v) { return YB - (v - minV) / (maxV - minV) * (YB - YT); }
+    function X(i) { return pts.length === 1 ? 167 : X0 + (X1 - X0) * i / (pts.length - 1); }
+    var coords = pts.map(function (v, i) { return { x: X(i), y: Y(Number(v.base)), v: Number(v.base), d: dateOnly(v.at) }; });
+    var line = coords.map(function (c, i) { return (i ? 'L' : 'M') + c.x.toFixed(1) + ' ' + c.y.toFixed(1); }).join(' ');
+    var area = line + ' L' + coords[coords.length - 1].x.toFixed(1) + ' 84 L' + coords[0].x.toFixed(1) + ' 84 Z';
+    var thY = Y(48.0);
+    var dots = coords.map(function (c, i) {
+      var last = i === coords.length - 1;
+      return '<circle cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="' + (last ? 5.6 : 4.2) + '" fill="' + (last ? '#1B5CE5' : '#fff') + '" stroke="' + (last ? '#fff' : '#1B5CE5') + '" stroke-width="' + (last ? 2.2 : 2.6) + '"/>';
+    }).join('');
+    var labels = coords.map(function (c, i) {
+      var last = i === coords.length - 1;
+      var ty = Math.max(11, c.y - 10);
+      return '<text x="' + c.x.toFixed(1) + '" y="' + ty.toFixed(1) + '"' + (last ? ' fill="#1548BC"' : '') + '>' + c.v.toFixed(1) + 'V</text>';
+    }).join('');
+    var xl = coords.map(function (c, i) {
+      var last = i === coords.length - 1;
+      return '<text x="' + c.x.toFixed(1) + '" y="101"' + (last ? ' fill="#1548BC"' : '') + '>' + md(c.d) + '</text>';
+    }).join('');
+    return '<svg class="chart" viewBox="0 0 334 108" role="img" aria-label="전압 추이">' +
+      '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B5CE5" stop-opacity=".22"/><stop offset="1" stop-color="#1B5CE5" stop-opacity="0"/></linearGradient></defs>' +
+      '<line x1="14" y1="20" x2="318" y2="20" stroke="#EEF1F5" stroke-width="1"/>' +
+      '<line x1="14" y1="50" x2="318" y2="50" stroke="#EEF1F5" stroke-width="1"/>' +
+      '<line x1="14" y1="' + thY.toFixed(1) + '" x2="318" y2="' + thY.toFixed(1) + '" stroke="#9AD4B4" stroke-width="1.2" stroke-dasharray="4 4"/>' +
+      '<line x1="14" y1="84" x2="318" y2="84" stroke="#D9E0E8" stroke-width="1"/>' +
+      '<path d="' + area + '" fill="url(#gArea)"/>' +
+      '<path d="' + line + '" fill="none" stroke="#1B5CE5" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      dots +
+      '<g font-size="10.5" font-weight="800" fill="#1F2937" text-anchor="middle">' + labels + '</g>' +
+      '<g font-size="10" font-weight="700" fill="#74808F" text-anchor="middle">' + xl + '</g>' +
+      '</svg>';
+  }
+  function tlItemHTML(v, idx, total) {
+    var photos = v.photos || [];
+    var thumbs = photos.slice(0, 2).map(function (p, pi) {
+      return '<button class="tl-thumb" data-thumb="1" data-visit="' + v.id + '" data-pi="' + pi + '" aria-label="사진 확대">' + photoArtHTML(p) + '</button>';
+    }).join('');
+    var pills = '<span class="pill blue">' + waterText(v) + '</span>' +
+      (v.base != null ? '<span class="pill green">' + fmtV(v.base) + 'V</span>' : '') +
+      (v.hours != null ? '<span class="pill">' + fmtNum(v.hours) + 'h</span>' : '');
+    var desc = workText(v.work) + (v.tire ? ' · 타이어 ' + v.tire : '') + ' · 사진 ' + photos.length + '장 · ' + (v.by || STAFF);
+    return '<div class="tl-item"><div class="tl-rail"><span class="tl-dot"></span>' + (idx < total - 1 ? '<span class="tl-line"></span>' : '') + '</div>' +
+      '<div class="tl-card" data-visit="' + v.id + '"><div class="tl-main"><div class="tl-date">' + md(dateOnly(v.at)) +
+      (dateOnly(v.at) === todayISO() ? ' <small>오늘</small>' : '') + '</div>' +
+      '<div class="tl-chips">' + pills + '</div><div class="tl-desc">' + esc(desc) + '</div></div>' +
+      '<div class="tl-thumbs">' + thumbs + '</div></div></div>';
+  }
+  function viewUnit(id) {
+    var x = unitById(id);
+    if (!x) return notFound();
+    var u = x.u, info = x.info;
+    var visits = visitsOf(id);
+    var latest = visits.length ? visits[0] : null;
+    var hours = latest && latest.hours != null ? latest.hours : null;
+    var avg = monthlyAvgHours(visits.slice().reverse());
+    var lastV = info.lastVoltage;
+    return '<section class="screen screen-history">' +
+      '<header class="topbar"><button class="icon-btn" data-back="#/units" aria-label="뒤로">' + icon('i-back') + '</button>' +
+      '<div class="topbar-title">장비 이력 <small>' + esc(u.company) + '</small></div><span class="topbar-pill">' + u.id + '</span></header>' +
+      '<div class="hist-body">' +
+      '<div class="profile-card"><div class="pf-thumb">' + forkThumb() + '</div><div class="pf-info">' +
+      '<div class="pf-top"><span class="pf-id">' + u.id + '</span><span class="badge badge-' + badgeColor(info.cls) + '">' + info.badge + '</span></div>' +
+      '<div class="pf-model">' + esc(u.histModel) + '</div>' +
+      '<div class="pf-sub">배터리 ' + esc(u.battery) + (hours != null ? ' · ' + fmtNum(hours) + 'h' : '') + '</div>' +
+      '<div class="pf-co">' + icon('i-map') + esc(u.company) + ' · ' + esc(u.area) + (u.qrDamaged ? ' <span class="badge badge-dmg">' + icon('i-alert') + 'QR 손상</span>' : '') + '</div>' +
+      '</div></div>' +
+      '<div class="quick-row">' +
+      '<button class="qbtn hl" data-form="' + u.id + '">' + icon('i-drop') + '방문 기록</button>' +
+      '<button class="qbtn" data-qr="' + u.id + '">' + icon('i-qr') + 'QR 스티커</button>' +
+      '<button class="qbtn" data-report="' + (latest ? latest.id : '') + '">' + icon('i-doc') + '고객 보고</button>' +
+      '</div>' +
+      '<div class="stat-row">' +
+      '<div class="stat"><span>누적 보충</span><b>' + info.totalWater + '<small>L</small></b></div>' +
+      '<div class="stat"><span>최근 전압</span><b>' + (lastV != null ? fmtV(lastV) + '<small>V</small>' : '–') + '</b></div>' +
+      '<div class="stat"><span>최근 방문</span><b>' + (latest ? md(dateOnly(latest.at)) : '–') + '</b></div>' +
+      '</div>' +
+      (avg != null ? '<div class="hours-avg">' + icon('i-gauge') + '월평균 가동 <b>' + fmtNum(avg) + 'h</b> · 최근 계기판 <b>' + fmtNum(hours) + 'h</b></div>' : '') +
+      '<div class="chart-card"><div class="cc-head"><h3>최근 전압 추이</h3><span class="cc-hint">정상 48.0V 이상</span></div>' + voltageChart(visits.slice().reverse()) + '</div>' +
+      '<div class="tl">' + (visits.length ? visits.map(function (v, i) { return tlItemHTML(v, i, visits.length); }).join('') : '<div class="empty-msg">아직 방문 기록이 없어요</div>') + '</div>' +
+      '</div></section>';
+  }
+
+  /* ---------- 7.4 방문 입력 폼 ---------- */
+  function newForm(unitId) {
+    var x = unitById(unitId);
+    return {
+      unitId: unitId, water: 10, work: ['정기점검'], qrDamaged: !!(x && x.u.qrDamaged),
+      base: '', load: '', hours: '', tire: null, grease: [],
+      photos: { all: [], before: [], after: [], tire: [] }
+    };
+  }
+  function slotHTML(s) {
+    var list = form.photos[s.k];
+    var has = list.length > 0;
+    var latest = has ? list[list.length - 1] : null;
+    var art = has ? '<img src="' + latest.dataUrl + '" alt="' + esc(s.label) + '">' : illSvg(s.ill);
+    var sizeChip = has ? '<span class="slot-size">' + fmtBytes(latest.orig) + '→' + fmtBytes(latest.bytes) + '</span>' : '';
+    var badges = has
+      ? '<span class="slot-ok">' + icon('i-check') + '</span><span class="slot-n">' + list.length + '</span>' +
+        '<span class="slot-x" data-slot-del="' + s.k + '" role="button" aria-label="' + esc(s.label) + ' 지우기">' + '<svg class="ic"><use href="#i-plus"/></svg></span>'
+      : '';
+    return '<div class="slot' + (has ? ' has' : '') + '" data-slot="' + s.k + '">' +
+      '<div class="slot-img" data-slot-view="' + s.k + '">' + art + sizeChip + '</div>' + badges +
+      '<label class="slot-label"><input type="file" accept="image/*" capture="environment" data-slot-add="' + s.k + '" hidden>' +
+      (has ? '' : '<svg class="ic add-ic"><use href="#i-plus"/></svg>') + s.label + '</label></div>';
+  }
+  function viewForm(unitId) {
+    var x = unitById(unitId);
+    if (!x) return notFound();
+    if (!form || form.unitId !== unitId) form = newForm(unitId);
+    var u = x.u;
+    var prev = lastVisitOf(unitId);
+    var loadDue = loadCheckDue(u);
+    var prevLine = prev
+      ? md(dateOnly(prev.at)) + ' · ' + waterText(prev) + ' · ' + (prev.base != null ? fmtV(prev.base) + 'V' : '–') + ' · ' + workText(prev.work)
+      : '이전 방문 기록이 없어요';
+    return '<section class="screen screen-formfull">' +
+      '<header class="topbar"><button class="icon-btn" data-back="#/unit/' + u.id + '" aria-label="뒤로">' + icon('i-back') + '</button>' +
+      '<div class="topbar-title">방문 기록 <small>' + fmtStamp(nowKST()) + '</small></div><span class="topbar-pill">자동 저장</span></header>' +
+      '<div class="ff-body">' +
+      '<div class="scan-card"><div class="scan-thumb">' + forkThumb() + '</div><div class="scan-info">' +
+      '<span class="scan-tag">' + icon('i-check') + 'QR 스캔 완료</span>' +
+      '<div class="scan-id">' + u.id + '</div><div class="scan-model">' + esc(u.model) + '</div>' +
+      '<div class="scan-co">' + esc(u.company) + ' · ' + esc(u.area) + '</div></div>' +
+      '<button class="btn-rescan" data-nav="scan" aria-label="재스캔">' + icon('i-refresh') + '재스캔</button></div>' +
+
+      '<button class="quick-copy" id="quickCopy"' + (prev ? '' : ' disabled') + '><span class="qc-ic">' + icon('i-copy') + '</span>' +
+      '<span class="qc-txt"><b>지난 방문 그대로 불러오기</b><small>' + esc(prevLine) + '</small></span>' + icon('i-chev') + '</button>' +
+
+      '<div class="toggle-row"><div class="tg-text"><b>' + icon('i-tag') + 'QR 라벨 손상됨</b><small>스티커 재출력 목록에 자동 등록</small></div>' +
+      '<span class="switch" id="dmgSwitch" role="switch" tabindex="0" aria-checked="' + (form.qrDamaged ? 'true' : 'false') + '" aria-label="QR 라벨 손상됨"></span></div>' +
+
+      '<section class="fsec"><div class="fsec-head"><h3>' + icon('i-drop') + '증류수 보충량</h3><span class="fsec-val" id="waterVal"></span></div>' +
+      '<div class="water-chips" id="waterChips" role="group" aria-label="증류수 보충량">' +
+      [0, 5, 10, 15, 20].map(function (w) {
+        return '<button class="wchip" data-water="' + w + '" aria-pressed="false">' + (w === 20 ? '20L+' : w + 'L') + '</button>';
+      }).join('') + '</div></section>' +
+
+      '<section class="fsec"><div class="fsec-head"><h3>작업 유형</h3><span class="req">복수 선택</span></div>' +
+      '<div class="type-chips" id="typeChips" role="group" aria-label="작업 유형">' +
+      WORK_TYPES.map(function (t) { return '<button class="tchip" data-work="' + t + '" aria-pressed="false">' + t + '</button>'; }).join('') +
+      '</div></section>' +
+
+      '<section class="care-card" aria-label="정기점검"><div class="care-head"><div class="care-title">' + icon('i-wrench') + '정기점검 <small>선택 항목</small></div><span class="badge-cycle">2달 주기 · 선택</span></div>' +
+      '<div class="pt-grid">' +
+      '<div class="pt-cell"><div class="pt-label"><b>배터리 기본 전압</b></div><div class="pt-box"><input id="fBase" type="text" inputmode="decimal" autocomplete="off" placeholder="48.6" value="' + esc(form.base) + '" aria-label="배터리 기본 전압"><span>V</span></div></div>' +
+      '<div class="pt-cell' + (loadDue ? ' due' : '') + '" id="loadCell"><div class="pt-label"><b>부하 전압</b>' + (loadDue ? '<span class="mini-due">이번 달 체크!</span>' : '') + '</div>' +
+      '<div class="pt-box"><input id="fLoad" type="text" inputmode="decimal" autocomplete="off" placeholder="46.4" value="' + esc(form.load) + '" aria-label="부하 전압"><span>V</span></div></div></div>' +
+      '<div class="pt-row"><div class="pt-row-label"><b>사용시간 (계기판)</b><small>선택 입력</small></div>' +
+      '<div class="pt-box hours"><input id="fHours" type="text" inputmode="numeric" autocomplete="off" placeholder="8,420" value="' + esc(form.hours) + '" aria-label="사용시간 계기판"><span>h</span></div></div>' +
+      '<div class="pt-sub"><div class="pt-sub-head"><b>타이어 마모도</b><span class="pt-hint">3단계</span></div>' +
+      '<div class="tire-chips" id="tireChips" role="group" aria-label="타이어 마모도">' +
+      TIRE_OPTS.map(function (t) { return '<button class="trchip" data-tire="' + t + '" aria-pressed="false">' + icon('i-check') + t + '</button>'; }).join('') +
+      '</div></div>' +
+      '<div class="pt-sub"><div class="pt-sub-head"><b>그리스 주입 체크</b><span class="pt-hint">복수 선택</span></div>' +
+      '<div class="grease-chips" id="greaseChips" role="group" aria-label="그리스 주입 체크">' +
+      GREASE_PARTS.map(function (g) {
+        return '<button class="gchip" data-grease="' + g + '" aria-pressed="false"><span class="gck">' + icon('i-check') + '</span>' + g + '</button>';
+      }).join('') + '</div></div></section>' +
+
+      '<section class="fsec"><div class="fsec-head"><h3>' + icon('i-camera') + '사진</h3><span class="req" id="photoCount">4칸 중 0칸</span></div>' +
+      '<div class="photo-grid" id="photoGrid">' + SLOTS.map(slotHTML).join('') + '</div>' +
+      '<div class="photo-note" id="photoNote">' + icon('i-cloud') + '업로드 시 자동 압축 (~300KB)</div></section>' +
+      '</div>' +
+      '<div class="savebar"><button class="btn-save" id="saveBtn">' + icon('i-check') + '기록 저장</button></div>' +
+      '</section>';
+  }
+
+  /* ---------- 7.5 고객 완료보고서 ---------- */
+  function reportChecklist(v) {
+    var rows = [];
+    rows.push({ name: '증류수 수위', badge: v.water > 0 ? '정상' : '확인', cls: v.water > 0 ? 'green' : 'blue' });
+    if (v.base != null) rows.push({ name: '전압 측정', badge: '완료', cls: 'blue' });
+    if (v.load != null) rows.push({ name: '부하 전압 측정', badge: '완료', cls: 'blue' });
+    rows.push({ name: '케이블·커넥터', badge: '양호', cls: 'green' });
+    rows.push({ name: '누유·외관', badge: '이상없음', cls: 'green' });
+    if (v.tire) rows.push({ name: '타이어 마모도', badge: v.tire, cls: v.tire === '양호' ? 'green' : (v.tire === '주의' ? 'amber' : 'red') });
+    if (v.grease && v.grease.length) rows.push({ name: '그리스 주입', sub: v.grease.join('·'), badge: '완료', cls: 'green' });
+    return rows;
+  }
+  function reportDocNo(v, u) {
+    var d = dateOnly(v.at);
+    var num = String(parseInt(u.id.replace(/^F-/, ''), 10) || 0);
+    while (num.length < 3) num = '0' + num;
+    return 'FC-' + d.slice(0, 4) + '-' + d.slice(5, 7) + d.slice(8, 10) + '-' + num;
+  }
+  function viewReport(visitId) {
+    var v = null;
+    for (var i = 0; i < state.visits.length; i++) if (state.visits[i].id === visitId) { v = state.visits[i]; break; }
+    if (!v) return notFound('보고서를 찾을 수 없어요');
+    var x = unitById(v.unitId);
+    if (!x) return notFound('보고서를 찾을 수 없어요');
+    var u = x.u;
+    var d = dateOnly(v.at);
+    var cells = [
+      ['업체명', u.company],
+      ['장비', u.id + ' · ' + u.reportModel],
+      ['방문일시', fmtStamp(v.at)],
+      ['담당자', v.by || STAFF],
+      ['작업유형', workText(v.work)],
+      ['보충량', waterText(v)],
+      ['측정전압', v.base != null ? fmtV(v.base) + 'V' : '–'],
+      ['다음예정', addDays(d, CYCLE_DAYS)]
+    ];
+    if (v.load != null || v.hours != null) {
+      cells.push(['부하 전압', v.load != null ? fmtV(v.load) + 'V' : '–']);
+      cells.push(['사용시간', v.hours != null ? fmtNum(v.hours) + 'h' : '–']);
+    }
+    var infoHTML = cells.map(function (c) {
+      return '<div class="rp-cell"><span>' + esc(c[0]) + '</span><b>' + esc(c[1]) + '</b></div>';
+    }).join('');
+    var checks = reportChecklist(v);
+    var checksHTML = checks.map(function (r) {
+      return '<div class="rp-check-row"><span class="ck-ic">' + icon('i-check') + '</span>' +
+        '<span class="ck-name">' + esc(r.name) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span>' +
+        '<span class="rp-badge badge-' + r.cls + '">' + esc(r.badge) + '</span></div>';
+    }).join('');
+    var photos = v.photos || [];
+    var photosHTML = photos.length
+      ? '<div class="rp-photos">' + photos.map(function (p, pi) {
+        return '<div class="rp-photo" data-visit="' + v.id + '" data-pi="' + pi + '"><div class="ph-img">' + photoArtHTML(p) + '</div><div class="ph-cap">' + esc(slotDef(p.slot).label) + '</div></div>';
+      }).join('') + '</div>'
+      : '<div class="chart-empty">촬영된 증빙 사진이 없습니다</div>';
+    return '<section class="screen screen-report">' +
+      '<header class="rp-top"><button class="icon-btn rp-back no-print" data-back="#/unit/' + u.id + '" aria-label="뒤로">' + icon('i-back') + '</button>' +
+      '<div class="rp-brand"><span class="brand-mark">' + icon('i-fork') + '</span><span>포크케어 · 정기점검 완료보고서</span></div>' +
+      '<span class="rp-doc">' + reportDocNo(v, u) + '</span></header>' +
+      '<div class="rp-body">' +
+      '<div class="rp-hero"><span class="rp-check">' + icon('i-check') + '</span><div class="rp-hero-txt"><h1>' + esc(reportTitle(v)) + '</h1>' +
+      '<p>' + d.replace(/-/g, '.') + ' 방문 · ' + esc(u.company) + '</p></div><span class="rp-share-pill">무로그인 열람</span></div>' +
+      '<div class="rp-info">' + infoHTML + '</div>' +
+      '<div class="rp-title">점검 체크리스트 <small>' + checks.length + '개 항목 확인</small></div>' +
+      '<div class="rp-checks">' + checksHTML + '</div>' +
+      '<div class="rp-title">증빙 사진 <small>' + photos.length + '장</small></div>' + photosHTML +
+      '<p class="rp-note">이 보고서는 방문 당시 확인·촬영한 내용만 담았습니다.<br>링크를 받은 고객은 앱 설치 없이 바로 열람할 수 있습니다.</p>' +
+      '</div>' +
+      '<div class="rp-actions no-print">' +
+      '<button class="btn-kakao" id="copyReport">' + icon('i-chat') + '보고서 내용 복사</button>' +
+      '<button class="btn-pdf" id="printReport">' + icon('i-pdf') + '인쇄 / PDF</button>' +
+      '</div></section>';
+  }
+  function reportText(v) {
+    var x = unitById(v.unitId);
+    var u = x.u;
+    var d = dateOnly(v.at);
+    var lines = [];
+    lines.push('[포크케어] ' + reportTitle(v) + ' 보고서');
+    lines.push('업체: ' + u.company);
+    lines.push('장비: ' + u.id + ' · ' + u.histModel);
+    lines.push('방문일시: ' + fmtStamp(v.at));
+    lines.push('작업유형: ' + workText(v.work) + ' / 보충량: ' + waterText(v) + (v.base != null ? ' / 전압: ' + fmtV(v.base) + 'V' : ''));
+    reportChecklist(v).forEach(function (r) {
+      lines.push('- ' + r.name + (r.sub ? ' (' + r.sub + ')' : '') + ': ' + r.badge);
+    });
+    lines.push('다음 예정: ' + addDays(d, CYCLE_DAYS));
+    lines.push('보고서 링크: ' + APP_BASE + '#/report/' + v.id);
+    return lines.join('\n');
+  }
+
+  /* ---------- 7.6 전체 이력 ---------- */
+  function viewAllHistory() {
+    var all = state.visits.slice().sort(function (a, b) { return b.at.localeCompare(a.at); });
+    var items = all.map(function (v) {
+      var x = unitById(v.unitId);
+      var u = x ? x.u : { company: '?', id: v.unitId };
+      var photos = v.photos || [];
+      var thumbs = photos.slice(0, 2).map(function (p) { return '<span class="tl-thumb">' + photoArtHTML(p) + '</span>'; }).join('');
+      return '<button class="ah-item" data-report="' + v.id + '"><div class="ah-main">' +
+        '<div class="ah-r1">' + md(dateOnly(v.at)) + '<span class="ah-time">' + (v.at.slice(11, 16) || '') + '</span>' +
+        (dateOnly(v.at) === todayISO() ? '<small class="pill blue">오늘</small>' : '') + '</div>' +
+        '<div class="ah-r1"><span class="ah-co">' + esc(u.company) + '</span><span>' + u.id + '</span></div>' +
+        '<div class="tl-chips" style="margin-top:5px"><span class="pill blue">' + waterText(v) + '</span>' +
+        (v.base != null ? '<span class="pill green">' + fmtV(v.base) + 'V</span>' : '') +
+        (v.hours != null ? '<span class="pill">' + fmtNum(v.hours) + 'h</span>' : '') + '</div>' +
+        '<div class="ah-desc">' + esc(workText(v.work)) + ' · 사진 ' + photos.length + '장 · ' + esc(v.by || STAFF) + '</div></div>' +
+        '<div class="tl-thumbs">' + thumbs + '</div></button>';
+    }).join('');
+    return '<section class="screen screen-allhist">' +
+      '<header class="units-head"><div class="units-title">전체 이력 <small>최근 ' + all.length + '건</small></div></header>' +
+      '<div class="ah-body">' + (all.length ? items : '<div class="ah-empty">아직 방문 기록이 없어요</div>') +
+      '<div class="reset-wrap"><button class="reset-btn" id="resetBtn">' + icon('i-refresh') + '샘플 데이터 초기화</button>' +
+      '<span class="reset-help">저장된 기록·사진을 지우고 샘플로 되돌립니다</span></div></div>' +
+      tabbar('history') + '</section>';
+  }
+
+  /* ---------- 7.7 QR 스티커 시트 ---------- */
+  function defaultSheetIds() {
+    return state.units.slice(0, 8).map(function (u) { return u.id; });
+  }
+  function sheetIds() {
+    if (!ui.sheetSel) ui.sheetSel = defaultSheetIds();
+    return ui.sheetSel.filter(function (id) { return !!unitById(id); });
+  }
+  function qsPageHTML(list) {
+    var cells = list.map(function (u) {
+      var shortModel = u.model.replace(/\s*\([^)]*\)\s*/, '');
+      return '<div class="qs-cell"><div class="qs-qr">' + qrSvg(unitQRUrl(u.id)) + '</div><div class="qs-body">' +
+        '<div class="qs-brandrow"><span class="brand-mark">' + icon('i-fork') + '</span>포크케어</div>' +
+        '<div class="qs-id">' + u.id + '</div>' +
+        '<div class="qs-model">' + esc(shortModel) + ' · ' + esc(u.company) + '</div>' +
+        '<div class="qs-scan">' + icon('i-qr') + '스캔하면 방문 기록 · 이력 확인</div>' +
+        '<span class="qs-code">관리코드 FC-' + u.id.replace('F-', '') + '</span>' +
+        '</div></div>';
+    }).join('');
+    return '<div class="qs-head"><span class="brand-mark">' + icon('i-fork') + '</span><div class="qs-title">포크케어 · 방수 QR 스티커 시트 <small>(A4 · 8칸)</small></div></div>' +
+      '<div class="qs-info"><span>' + icon('i-map') + '부착 위치 권장: 운전석 안쪽 철판 / 배터리 커버 안쪽</span><i></i>' +
+      '<span>' + icon('i-cloud') + '기름·스크래치 방지 유포지 코팅 권장</span></div>' +
+      '<div class="qs-grid">' + cells + '</div>' +
+      '<div class="qs-foot">※ 스캔하면 포크케어의 해당 장비 방문 기록 화면이 바로 열립니다. · 여백 없이 실제 크기로 인쇄하세요.</div>';
+  }
+  function viewSheet() {
+    var ids = sheetIds();
+    var units = ids.map(function (id) { var x = unitById(id); return x ? x.u : null; }).filter(Boolean);
+    var chips = state.units.map(function (u) {
+      return '<button class="qs-selchip' + (ids.indexOf(u.id) >= 0 ? ' on' : '') + '" data-sheet-toggle="' + u.id + '">' + u.id + '</button>';
+    }).join('');
+    var pages = [];
+    if (!units.length) pages.push('<div class="qs-empty">선택된 장비가 없어요. 위에서 장비를 눌러 선택하세요.</div>');
+    for (var i = 0; i < units.length; i += 8) {
+      pages.push('<div class="qs-page">' + qsPageHTML(units.slice(i, i + 8)) + '</div>');
+    }
+    return '<section class="screen screen-sheet">' +
+      '<header class="topbar no-print"><button class="icon-btn" data-back="#/units" aria-label="뒤로">' + icon('i-back') + '</button>' +
+      '<div class="topbar-title">QR 스티커 시트 <small>A4 · 8칸</small></div><span class="topbar-pill">' + units.length + '장</span></header>' +
+      '<div class="qs-toolbar no-print"><div class="qs-hint">인쇄할 장비를 고르고 <b>인쇄 / PDF 저장</b>을 누르면 점선 절취선 그대로 A4로 출력됩니다. (8칸마다 한 장)</div>' +
+      '<div class="qs-selchips">' + chips + '</div>' +
+      '<div class="qs-tools-row"><button class="qs-tool" data-sheet-preset="default">기본 8대</button>' +
+      '<button class="qs-tool" data-sheet-preset="all">전체 ' + state.units.length + '대</button>' +
+      '<button class="qs-tool pri" id="sheetPrint">' + icon('i-pdf') + ' 인쇄 / PDF 저장</button></div></div>' +
+      '<div class="qs-scroll">' + pages.join('') + '</div>' +
+      '</section>';
+  }
+
+  /* ---------------------------------------------------------------------
+   * 8. 모달: QR 팝업 / QR 스캔 / 초기화 확인 / 사진 확대
+   * ------------------------------------------------------------------- */
+  function openQRModal(unitId) {
+    var x = unitById(unitId);
+    if (!x) return;
+    var u = x.u;
+    var html = '<div class="modal"><div class="modal-card qr-pop" role="dialog" aria-modal="true" aria-label="장비 QR 스티커">' +
+      '<div class="modal-grab"></div>' +
+      '<div class="modal-title" style="justify-content:center">' + icon('i-qr') + '장비 QR 스티커</div>' +
+      '<div class="qr-box" id="qrBox">' + qrSvg(unitQRUrl(u.id)) + '</div>' +
+      '<div class="qr-unit">' + u.id + '</div>' +
+      '<div class="qr-meta">' + esc(u.company) + ' · ' + esc(u.model) + '</div>' +
+      '<span class="qr-code">관리코드 FC-' + u.id.replace('F-', '') + '</span>' +
+      (u.qrDamaged ? '<div><span class="qr-warn">' + icon('i-alert') + 'QR 라벨 손상됨 · 재출력이 필요해요</span></div>' : '') +
+      '<div class="qr-note">스티커를 스캔하면 이 장비의 방문 기록 화면이 바로 열립니다.<br>인쇄하면 A4 8칸 스티커 시트로 나옵니다.</div>' +
+      '<div class="modal-actions"><button class="btn-primary2" id="qrPrintSingle">' + icon('i-pdf') + '이 스티커 인쇄</button>' +
+      '<button class="btn-line" data-close="1">닫기</button></div>' +
+      '</div></div>';
+    showModal(html);
+    var pb = document.getElementById('qrPrintSingle');
+    if (pb) pb.addEventListener('click', function () {
+      closeModal();
+      ui.sheetSel = [u.id];
+      go('#/sheet');
+      setTimeout(function () { window.print(); }, 450);
+    });
+  }
+
+  var scanStream = null, scanTimer = null;
+  function stopCameraScan() {
+    if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+    if (scanStream) {
+      try { scanStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      scanStream = null;
+    }
+  }
+  function unitIdFromQR(raw) {
+    if (!raw) return null;
+    var s = String(raw);
+    var m = s.match(/\/unit\/(F-\d+)/) || s.match(/FORKCARE:(F-\d+)/i) || s.match(/\b(F-\d{2,4})\b/);
+    return m ? m[1].toUpperCase() : null;
+  }
+  function finishScan(id) {
+    var x = unitById(id);
+    if (!x) { toast('등록되지 않은 장비예요'); return; }
+    closeModal();
+    toast('QR 스캔 완료 · ' + x.u.company + ' ' + x.u.id);
+    go('#/form/' + id);
+  }
+  function onScanDetected(raw) {
+    stopCameraScan();
+    var id = unitIdFromQR(raw);
+    if (id && unitById(id)) finishScan(id);
+    else toast('포크케어 장비 QR이 아니에요');
+  }
+  function startCameraScan() {
+    var stateEl = document.getElementById('scanState');
+    var view = document.getElementById('scanView');
+    var video = document.getElementById('scanVideo');
+    var sub = document.getElementById('scanSub');
+    if (!stateEl || !view || !video) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      stateEl.textContent = '이 브라우저는 카메라 스캔을 지원하지 않아요. 아래 목록에서 장비를 선택해 주세요.';
+      return;
+    }
+    var BD = window.BarcodeDetector;
+    stateEl.textContent = '카메라 권한을 확인하는 중…';
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (stream) {
+      scanStream = stream;
+      view.hidden = false;
+      video.srcObject = stream;
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+      if (sub) sub.textContent = BD ? 'QR 코드를 네모 칸 안에 비춰 주세요.' : '이 브라우저는 QR 자동 인식을 지원하지 않아요. 카메라 화면을 보며 아래 목록에서 장비를 선택해 주세요.';
+      if (BD) {
+        stateEl.textContent = 'QR을 찾는 중…';
+        var detector = new BD({ formats: ['qr_code'] });
+        scanTimer = setInterval(function () {
+          if (!document.getElementById('scanVideo')) { stopCameraScan(); return; }
+          detector.detect(video).then(function (codes) {
+            if (codes && codes.length && codes[0].rawValue) onScanDetected(codes[0].rawValue);
+          }).catch(function () {});
+        }, 400);
+      } else {
+        stateEl.textContent = '카메라 연결됨 · 자동 인식은 지원되지 않아 아래 목록에서 장비를 선택해 주세요.';
+      }
+    }).catch(function (err) {
+      stateEl.textContent = '카메라를 사용할 수 없어요(' + ((err && err.name) || '권한 거부') + '). 아래 목록에서 장비를 눌러 스캔 완료 처리해 주세요.';
+      if (sub) sub.textContent = '목록에서 장비를 선택하면 QR 스캔 완료로 처리됩니다.';
+    });
+  }
+  function openScanModal() {
+    var list = state.units.map(function (u) {
+      var info = unitInfo(u);
+      return '<button class="scan-unit" data-scan="' + u.id + '"><i class="scan-dot dot-' + (info.cls === 'red' ? 'red' : info.cls === 'amber' ? 'amber' : 'green') + '"></i>' +
+        '<span><b>' + u.id + ' · ' + esc(u.company) + '</b><small>' + esc(u.model) + ' · ' + info.badge + '</small></span>' + icon('i-chev') + '</button>';
+    }).join('');
+    var html = '<div class="modal"><div class="modal-card" role="dialog" aria-modal="true" aria-label="QR 스캔">' +
+      '<div class="modal-grab"></div>' +
+      '<div class="modal-title">' + icon('i-qr') + 'QR 스캔</div>' +
+      '<div class="modal-sub" id="scanSub">카메라로 장비 스티커의 QR을 비춰 주세요. 카메라가 없으면 아래 목록에서 장비를 눌러 스캔 완료 처리할 수 있어요.</div>' +
+      '<div class="scan-view" id="scanView" hidden><video id="scanVideo" playsinline muted></video><div class="scan-frame"><span class="scan-line"></span></div></div>' +
+      '<div class="scan-state" id="scanState"></div>' +
+      '<div class="scan-list" id="scanList">' + list + '</div>' +
+      '<div class="modal-actions"><button class="btn-primary2" id="scanCamBtn">' + icon('i-camera') + '카메라로 스캔</button>' +
+      '<button class="btn-line" data-close="1">닫기</button></div>' +
+      '</div></div>';
+    showModal(html, stopCameraScan);
+    var root = document.getElementById('modal-root');
+    root.querySelectorAll('[data-scan]').forEach(function (b) {
+      b.addEventListener('click', function () { finishScan(b.getAttribute('data-scan')); });
+    });
+    var cb = document.getElementById('scanCamBtn');
+    if (cb) cb.addEventListener('click', startCameraScan);
+  }
+
+  function openConfirmReset() {
+    var html = '<div class="modal center"><div class="modal-card" role="dialog" aria-modal="true" aria-label="샘플 데이터 초기화">' +
+      '<div class="modal-title">샘플 데이터 초기화</div>' +
+      '<div class="modal-sub">이 폰에 저장된 방문 기록·사진·QR 손상 표시가 모두 지워지고 처음 샘플 데이터로 되돌아갑니다. 되돌릴 수 없어요.</div>' +
+      '<div class="modal-actions"><button class="btn-line danger" id="resetOk">초기화</button><button class="btn-line" data-close="1">취소</button></div>' +
+      '</div></div>';
+    showModal(html);
+    var ok = document.getElementById('resetOk');
+    if (ok) ok.addEventListener('click', function () {
+      resetAll().then(function () {
+        closeModal();
+        render();
+        toast('샘플 데이터로 초기화했어요');
+      });
+    });
+  }
+  function resetAll() {
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    return idbClear().catch(function () {}).then(function () {
+      photoCache = {};
+      state = seedState();
+      form = null;
+      ui.mapFilter = 'all'; ui.unitsFilter = 'all'; ui.unitsQuery = ''; ui.sheetSel = null; ui.mapSel = 'F-014'; ui.mapZoom = 1;
+      saveState();
+    });
+  }
+
+  function openLightbox(visitId, pi) {
+    var v = null;
+    for (var i = 0; i < state.visits.length; i++) if (state.visits[i].id === visitId) { v = state.visits[i]; break; }
+    if (!v) return;
+    var p = (v.photos || [])[pi];
+    if (!p) return;
+    var x = unitById(v.unitId);
+    var slot = slotDef(p.slot);
+    var inner, sub;
+    if (p.id && photoCache[p.id]) {
+      var ph = photoCache[p.id];
+      inner = '<img src="' + ph.dataUrl + '" alt="' + esc(slot.label) + '">';
+      sub = fmtBytes(ph.orig) + ' → ' + fmtBytes(ph.bytes) + ' · ' + ph.w + '×' + ph.h + 'px';
+    } else {
+      inner = '<div class="lb-art">' + illSvg(p.ill || 'ill-forklift') + '</div>';
+      sub = md(dateOnly(v.at)) + ' 방문 기록의 샘플 이미지';
+    }
+    var root = document.getElementById('modal-root');
+    root.innerHTML = '<div class="lightbox" id="lightbox"><button class="lb-close" aria-label="닫기">' + icon('i-plus') + '</button>' +
+      inner + '<div class="lb-cap">' + esc(slot.label) + ' · ' + esc(x ? x.u.company : '') + ' ' + (x ? x.u.id : '') + ' · ' + md(dateOnly(v.at)) + '</div>' +
+      '<div class="lb-sub">' + esc(sub) + '</div></div>';
+    var lb = document.getElementById('lightbox');
+    lb.addEventListener('click', function (e) {
+      if (e.target === lb || (e.target.closest && e.target.closest('.lb-close'))) root.innerHTML = '';
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 9. 사진 압축 · IndexedDB 저장
+   * ------------------------------------------------------------------- */
+  function compressFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type || '')) { reject(new Error('이미지 파일만 추가할 수 있어요')); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var maxSide = 1200;
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        if (!w || !h) { URL.revokeObjectURL(url); reject(new Error('이미지를 읽지 못했어요')); return; }
+        var scale = Math.min(1, maxSide / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(h * scale));
+        var c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (blob) {
+          if (!blob) { reject(new Error('사진 압축에 실패했어요')); return; }
+          var fr = new FileReader();
+          fr.onload = function () {
+            resolve({ dataUrl: fr.result, w: cw, h: ch, bytes: blob.size, orig: file.size || 0, name: file.name || 'photo' });
+          };
+          fr.onerror = function () { reject(new Error('사진을 저장 형식으로 바꾸지 못했어요')); };
+          fr.readAsDataURL(blob);
+        }, 'image/jpeg', 0.7);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('브라우저에서 열 수 없는 사진 형식이에요')); };
+      img.src = url;
+    });
+  }
+  function refreshPhotoGrid() {
+    var grid = document.getElementById('photoGrid');
+    if (!grid) return;
+    grid.innerHTML = SLOTS.map(slotHTML).join('');
+    var all = [];
+    var filled = 0;
+    SLOTS.forEach(function (s) {
+      var arr = form.photos[s.k];
+      if (arr.length) filled++;
+      Array.prototype.push.apply(all, arr);
+    });
+    var cnt = document.getElementById('photoCount');
+    if (cnt) cnt.textContent = '4칸 중 ' + filled + '칸';
+    var note = document.getElementById('photoNote');
+    if (note) {
+      var bytes = all.reduce(function (a, p) { return a + p.bytes; }, 0);
+      var orig = all.reduce(function (a, p) { return a + p.orig; }, 0);
+      note.innerHTML = icon('i-cloud') + '업로드 시 자동 압축 (~300KB)' + (all.length ? ' · ' + all.length + '장 ' + fmtBytes(bytes) + (orig ? ' (원본 ' + fmtBytes(orig) + ')' : '') : '');
+    }
+  }
+  function handlePhotoPick(slotKey, input) {
+    var files = input.files ? Array.prototype.slice.call(input.files) : [];
+    if (!files.length) return;
+    var slotEl = document.querySelector('.slot[data-slot="' + slotKey + '"]');
+    if (slotEl) slotEl.classList.add('compressing');
+    var chain = Promise.resolve();
+    var added = 0;
+    files.forEach(function (file) {
+      chain = chain.then(function () {
+        return compressFile(file).then(function (res) {
+          var id = 'ph-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+          var photo = { id: id, dataUrl: res.dataUrl, w: res.w, h: res.h, bytes: res.bytes, orig: res.orig, name: res.name, at: nowKST() };
+          return idbPut(photo).catch(function () {}).then(function () {
+            photoCache[id] = photo;
+            form.photos[slotKey].push(photo);
+            added++;
+          });
+        });
+      }).catch(function (err) {
+        toast((err && err.message) || '사진을 처리하지 못했어요');
+      });
+    });
+    chain.then(function () {
+      input.value = '';
+      refreshPhotoGrid();
+      if (added) toast('사진 ' + added + '장을 ~1200px·JPEG로 압축해 저장했어요');
+    });
+  }
+  function deleteSlotPhoto(slotKey) {
+    var arr = form.photos[slotKey];
+    if (!arr || !arr.length) return;
+    var p = arr.pop();
+    if (p.id) { delete photoCache[p.id]; idbDelete(p.id); }
+    refreshPhotoGrid();
+    toast('사진을 지웠어요');
+  }
+
+  /* ---------------------------------------------------------------------
+   * 10. 폼 동작
+   * ------------------------------------------------------------------- */
+  function syncFormUI() {
+    var body = document.querySelector('.ff-body');
+    if (!body) return;
+    body.querySelectorAll('#waterChips .wchip').forEach(function (b) {
+      var on = Number(b.getAttribute('data-water')) === form.water;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var wv = document.getElementById('waterVal');
+    if (wv) wv.innerHTML = form.water === 20 ? '20<small>L+</small>' : form.water + '<small>L</small>';
+    body.querySelectorAll('#typeChips .tchip').forEach(function (b) {
+      var on = form.work.indexOf(b.getAttribute('data-work')) >= 0;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    body.querySelectorAll('#tireChips .trchip').forEach(function (b) {
+      var on = form.tire === b.getAttribute('data-tire');
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    body.querySelectorAll('#greaseChips .gchip').forEach(function (b) {
+      var on = form.grease.indexOf(b.getAttribute('data-grease')) >= 0;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var sw = document.getElementById('dmgSwitch');
+    if (sw) sw.setAttribute('aria-checked', form.qrDamaged ? 'true' : 'false');
+  }
+  function loadPrevVisit() {
+    var prev = lastVisitOf(form.unitId);
+    if (!prev) { toast('불러올 지난 방문이 없어요'); return; }
+    form.water = prev.water;
+    form.work = (prev.work || []).slice();
+    form.tire = prev.tire || null;
+    form.grease = (prev.grease || []).slice();
+    if (prev.base != null) form.base = String(prev.base);
+    if (prev.load != null) form.load = String(prev.load);
+    syncFormUI();
+    var b = document.getElementById('fBase'), l = document.getElementById('fLoad');
+    if (b) b.value = form.base;
+    if (l) l.value = form.load;
+    toast('지난 방문(' + md(dateOnly(prev.at)) + ') 값을 불러왔어요');
+  }
+  function buildVisitPhotos() {
+    var out = [];
+    SLOTS.forEach(function (s) {
+      form.photos[s.k].forEach(function (p) { out.push({ slot: s.k, id: p.id }); });
+    });
+    return out;
+  }
+  function saveVisit() {
+    if (!form) return;
+    if (!form.work.length) { toast('작업 유형을 하나 이상 선택해 주세요'); return; }
+    var base = parseNum(form.base);
+    var load = parseNum(form.load);
+    var hours = parseNum(form.hours);
+    if (base != null && (isNaN(base) || base < 20 || base > 80)) { toast('배터리 기본 전압을 숫자로 입력해 주세요 (예: 48.6)'); return; }
+    if (load != null && (isNaN(load) || load < 20 || load > 80)) { toast('부하 전압을 숫자로 입력해 주세요 (예: 46.4)'); return; }
+    if (hours != null && (isNaN(hours) || hours < 0 || hours > 999999)) { toast('사용시간을 숫자로 입력해 주세요 (예: 8420)'); return; }
+    var at = nowKST();
+    var visit = {
+      id: 'v-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      unitId: form.unitId,
+      at: at,
+      water: form.water,
+      work: WORK_ORDER.filter(function (t) { return form.work.indexOf(t) >= 0; }),
+      base: base, load: load, hours: hours,
+      tire: form.tire, grease: GREASE_PARTS.filter(function (g) { return form.grease.indexOf(g) >= 0; }),
+      qrDamaged: !!form.qrDamaged,
+      photos: buildVisitPhotos(),
+      by: STAFF
+    };
+    var x = unitById(form.unitId);
+    if (!x) return;
+    state.visits.push(visit);
+    x.u.qrDamaged = !!form.qrDamaged;
+    if (load != null) x.u.loadCheckedAt = dateOnly(at);
+    saveState();
+    var info = unitInfo(x.u);
+    form = null;
+    toast('기록 저장 완료 · ' + x.u.company + ' ' + x.u.id + ' → ' + info.badge);
+    go('#/unit/' + visit.unitId);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 11. 화면별 이벤트 바인딩
+   * ------------------------------------------------------------------- */
+  function bindCommon(view) {
+    view.querySelectorAll('[data-nav]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var n = b.getAttribute('data-nav');
+        if (n === 'scan') openScanModal();
+        else go('#/' + n);
+      });
+    });
+    view.querySelectorAll('[data-goto]').forEach(function (b) {
+      b.addEventListener('click', function () { go(b.getAttribute('data-goto')); });
+    });
+    view.querySelectorAll('[data-form]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); go('#/form/' + b.getAttribute('data-form')); });
+    });
+    view.querySelectorAll('[data-unit]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); go('#/unit/' + b.getAttribute('data-unit')); });
+    });
+    view.querySelectorAll('[data-back]').forEach(function (b) {
+      b.addEventListener('click', function () { backTo(b.getAttribute('data-back')); });
+    });
+    view.querySelectorAll('[data-qr]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); openQRModal(b.getAttribute('data-qr')); });
+    });
+    view.querySelectorAll('[data-report]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var id = b.getAttribute('data-report');
+        if (id) go('#/report/' + id);
+        else toast('아직 방문 기록이 없어 보고서를 만들 수 없어요');
+      });
+    });
+  }
+
+  function bindMap(view) {
+    bindCommon(view);
+    view.querySelectorAll('[data-mf]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.mapFilter = b.getAttribute('data-mf'); render(); });
+    });
+    view.querySelectorAll('[data-pin]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.mapSel = b.getAttribute('data-pin'); render(); });
+    });
+    view.querySelectorAll('[data-map-ctl]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.getAttribute('data-map-ctl');
+        if (k === 'in') ui.mapZoom = Math.min(1.8, Math.round((ui.mapZoom + 0.2) * 10) / 10);
+        else if (k === 'out') ui.mapZoom = Math.max(1, Math.round((ui.mapZoom - 0.2) * 10) / 10);
+        else { ui.mapZoom = 1; toast('대구 달서구 기준 위치로 맞췄어요'); }
+        var layer = view.querySelector('.map-layer');
+        if (layer) layer.style.transform = 'scale(' + ui.mapZoom + ')';
+      });
+    });
+  }
+
+  function bindUnits(view) {
+    bindCommon(view);
+    view.querySelectorAll('[data-uf]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.unitsFilter = b.getAttribute('data-uf'); render(); });
+    });
+    var input = document.getElementById('unitSearch');
+    if (input) input.addEventListener('input', function () {
+      ui.unitsQuery = input.value;
+      var box = view.querySelector('.unit-list');
+      if (!box) return;
+      var list = filterList(ui.unitsFilter, ui.unitsQuery);
+      box.innerHTML = list.length ? list.map(unitCardHTML).join('') : '<div class="empty-msg">조건에 맞는 장비가 없어요</div>';
+    });
+    var list = view.querySelector('.unit-list');
+    if (list) list.addEventListener('click', function (e) {
+      var act = e.target.closest('[data-unit-act]');
+      if (act) {
+        e.stopPropagation();
+        var id = act.getAttribute('data-id');
+        if (act.getAttribute('data-unit-act') === 'qr') openQRModal(id);
+        else go('#/form/' + id);
+        return;
+      }
+      var card = e.target.closest('[data-open-unit]');
+      if (card) go('#/unit/' + card.getAttribute('data-open-unit'));
+    });
+  }
+
+  function bindUnit(view) {
+    bindCommon(view);
+    view.querySelectorAll('.tl-thumb').forEach(function (t) {
+      t.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openLightbox(t.getAttribute('data-visit'), Number(t.getAttribute('data-pi')));
+      });
+    });
+    view.querySelectorAll('.tl-card').forEach(function (c) {
+      c.addEventListener('click', function () { go('#/report/' + c.getAttribute('data-visit')); });
+    });
+  }
+
+  function bindAllHistory(view) {
+    bindCommon(view);
+    var rb = document.getElementById('resetBtn');
+    if (rb) rb.addEventListener('click', openConfirmReset);
+  }
+
+  function bindForm(view) {
+    bindCommon(view);
+    var body = view.querySelector('.ff-body');
+    if (!body) return;
+    syncFormUI();
+    refreshPhotoGrid();
+
+    var wc = document.getElementById('waterChips');
+    if (wc) wc.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-water]');
+      if (!b) return;
+      form.water = Number(b.getAttribute('data-water'));
+      syncFormUI();
+    });
+    var tc = document.getElementById('typeChips');
+    if (tc) tc.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-work]');
+      if (!b) return;
+      var t = b.getAttribute('data-work');
+      var i = form.work.indexOf(t);
+      if (i >= 0) form.work.splice(i, 1); else form.work.push(t);
+      syncFormUI();
+    });
+    var tr = document.getElementById('tireChips');
+    if (tr) tr.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-tire]');
+      if (!b) return;
+      var t = b.getAttribute('data-tire');
+      form.tire = form.tire === t ? null : t;
+      syncFormUI();
+    });
+    var gc = document.getElementById('greaseChips');
+    if (gc) gc.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-grease]');
+      if (!b) return;
+      var g = b.getAttribute('data-grease');
+      var i = form.grease.indexOf(g);
+      if (i >= 0) form.grease.splice(i, 1); else form.grease.push(g);
+      syncFormUI();
+    });
+    var sw = document.getElementById('dmgSwitch');
+    if (sw) {
+      var toggleDmg = function () {
+        form.qrDamaged = !form.qrDamaged;
+        sw.setAttribute('aria-checked', form.qrDamaged ? 'true' : 'false');
+      };
+      sw.addEventListener('click', toggleDmg);
+      sw.addEventListener('keydown', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleDmg(); } });
+    }
+    var qc = document.getElementById('quickCopy');
+    if (qc) qc.addEventListener('click', loadPrevVisit);
+    var fb = document.getElementById('fBase');
+    if (fb) fb.addEventListener('input', function () { form.base = fb.value; });
+    var fl = document.getElementById('fLoad');
+    if (fl) fl.addEventListener('input', function () { form.load = fl.value; });
+    var fh = document.getElementById('fHours');
+    if (fh) fh.addEventListener('input', function () { form.hours = fh.value; });
+
+    var grid = document.getElementById('photoGrid');
+    if (grid) {
+      grid.addEventListener('change', function (e) {
+        var inp = e.target.closest ? e.target.closest('input[data-slot-add]') : null;
+        if (inp) handlePhotoPick(inp.getAttribute('data-slot-add'), inp);
+      });
+      grid.addEventListener('click', function (e) {
+        var del = e.target.closest ? e.target.closest('[data-slot-del]') : null;
+        if (del) {
+          e.preventDefault(); e.stopPropagation();
+          deleteSlotPhoto(del.getAttribute('data-slot-del'));
+          return;
+        }
+        var v = e.target.closest ? e.target.closest('[data-slot-view]') : null;
+        if (v) {
+          var k = v.getAttribute('data-slot-view');
+          var arr = form.photos[k];
+          if (arr && arr.length) {
+            var p = arr[arr.length - 1];
+            openPendingPhoto(k, p);
+          } else {
+            var inp = grid.querySelector('input[data-slot-add="' + k + '"]');
+            if (inp) inp.click();
+          }
+        }
+      });
+    }
+    var sb = document.getElementById('saveBtn');
+    if (sb) sb.addEventListener('click', saveVisit);
+  }
+
+  function openPendingPhoto(slotKey, ph) {
+    var slot = slotDef(slotKey);
+    var root = document.getElementById('modal-root');
+    root.innerHTML = '<div class="lightbox" id="lightbox"><button class="lb-close" aria-label="닫기">' + icon('i-plus') + '</button>' +
+      '<img src="' + ph.dataUrl + '" alt="' + esc(slot.label) + '">' +
+      '<div class="lb-cap">' + esc(slot.label) + ' · 저장 대기</div>' +
+      '<div class="lb-sub">' + esc(fmtBytes(ph.orig) + ' → ' + fmtBytes(ph.bytes) + ' · ' + ph.w + '×' + ph.h + 'px') + '</div></div>';
+    var lb = document.getElementById('lightbox');
+    lb.addEventListener('click', function (e) {
+      if (e.target === lb || (e.target.closest && e.target.closest('.lb-close'))) root.innerHTML = '';
+    });
+  }
+
+  function bindReport(view) {
+    bindCommon(view);
+    view.querySelectorAll('.rp-photo').forEach(function (p) {
+      p.addEventListener('click', function () { openLightbox(p.getAttribute('data-visit'), Number(p.getAttribute('data-pi'))); });
+    });
+    var r = parseRoute();
+    var cp = document.getElementById('copyReport');
+    if (cp) cp.addEventListener('click', function () {
+      var v = null;
+      for (var i = 0; i < state.visits.length; i++) if (state.visits[i].id === r.id) { v = state.visits[i]; break; }
+      if (!v) return;
+      copyText(reportText(v)).then(function (ok) {
+        toast(ok ? '보고서 내용이 복사되었어요' : '복사가 막혀 있어요. 길게 눌러 직접 복사해 주세요');
+      });
+    });
+    var pr = document.getElementById('printReport');
+    if (pr) pr.addEventListener('click', function () { window.print(); });
+  }
+
+  function bindSheet(view) {
+    bindCommon(view);
+    view.querySelectorAll('[data-sheet-toggle]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-sheet-toggle');
+        var cur = sheetIds().slice();
+        var i = cur.indexOf(id);
+        if (i >= 0) cur.splice(i, 1); else cur.push(id);
+        ui.sheetSel = cur;
+        render();
+      });
+    });
+    view.querySelectorAll('[data-sheet-preset]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        ui.sheetSel = b.getAttribute('data-sheet-preset') === 'all' ? state.units.map(function (u) { return u.id; }) : defaultSheetIds();
+        render();
+      });
+    });
+    var sp = document.getElementById('sheetPrint');
+    if (sp) sp.addEventListener('click', function () { window.print(); });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  /* ---------------------------------------------------------------------
+   * 12. 라우팅 · 초기화
+   * ------------------------------------------------------------------- */
+  function render() {
+    var r = parseRoute();
+    document.body.classList.toggle('print-report', r.name === 'report');
+    document.body.classList.toggle('print-sheet', r.name === 'sheet');
+    var view = document.getElementById('view');
+    var html;
+    if (r.name === 'units') html = viewUnits();
+    else if (r.name === 'unit') html = viewUnit(r.id);
+    else if (r.name === 'form') html = viewForm(r.id);
+    else if (r.name === 'report') html = viewReport(r.id);
+    else if (r.name === 'history') html = viewAllHistory();
+    else if (r.name === 'sheet') html = viewSheet();
+    else html = viewMap();
+    view.innerHTML = html;
+    view.scrollTop = 0;
+    if (r.name === 'map') bindMap(view);
+    else if (r.name === 'units') bindUnits(view);
+    else if (r.name === 'unit') bindUnit(view);
+    else if (r.name === 'form') bindForm(view);
+    else if (r.name === 'report') bindReport(view);
+    else if (r.name === 'history') bindAllHistory(view);
+    else if (r.name === 'sheet') bindSheet(view);
+  }
+
+  function onHashChange() {
+    var cur = routeKey();
+    if (navStack.length >= 2 && navStack[navStack.length - 2] === cur) navStack.pop();
+    else if (navStack[navStack.length - 1] !== cur) navStack.push(cur);
+    render();
+  }
+
+  function init() {
+    state = loadState();
+    navStack = [routeKey()];
+    window.addEventListener('hashchange', onHashChange);
+    // 방어: 앱 안에서 route 이름이 아닌 해시(#u=...)로 들어오면 지도로 보낸다
+    render();
+    // IndexedDB에 저장된 압축 사진을 메모리 캐시로 올린 뒤 다시 그린다
+    idbGetAll().then(function (list) {
+      if (!list || !list.length) return;
+      list.forEach(function (p) { photoCache[p.id] = p; });
+      render();
+    }).catch(function () {});
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
+  window.__forkcare = {
+    version: '1.0.1',
+    getState: function () { return state; },
+    getPhotoCache: function () { return photoCache; },
+    todayISO: todayISO,
+    counts: counts,
+    unitInfo: function (id) { var x = unitById(id); return x ? x.info : null; },
+    qrSvg: qrSvg,
+    render: render
+  };
+})();

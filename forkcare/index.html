@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>포크케어 — 정기 방문·증류수·점검 관리</title>
+<meta name="description" content="임대 지게차 정기 방문·증류수 보충·점검을 현장에서 바로 기록하고 고객에게 완료 보고서를 보여주는 현장 관리 앱">
+<meta name="theme-color" content="#1B5CE5">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="포크케어">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gForkBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ECF3FC"/><stop offset="1" stop-color="#D9E6F6"/>
+    </linearGradient>
+    <linearGradient id="gBatBefore" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EAEFF4"/><stop offset="1" stop-color="#D7DFE8"/>
+    </linearGradient>
+    <linearGradient id="gBatAfter" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E9F3EF"/><stop offset="1" stop-color="#D3E4DC"/>
+    </linearGradient>
+
+    <!-- forklift illustration (side view) -->
+    <symbol id="ill-forklift" viewBox="0 0 200 120">
+      <rect width="200" height="120" fill="url(#gForkBg)"/>
+      <rect x="24" y="9" width="64" height="4" rx="2" fill="#fff" opacity=".85"/>
+      <rect x="120" y="9" width="40" height="4" rx="2" fill="#fff" opacity=".6"/>
+      <rect y="98" width="200" height="22" fill="#C9D4E0"/>
+      <rect y="98" width="200" height="3" fill="#B7C5D4"/>
+      <!-- box load -->
+      <rect x="146" y="58" width="40" height="38" rx="2" fill="#D9B47C"/>
+      <rect x="146" y="58" width="40" height="38" rx="2" fill="none" stroke="#B8925C" stroke-width="1.5"/>
+      <rect x="164" y="58" width="3" height="38" fill="#B8925C" opacity=".75"/>
+      <!-- mast -->
+      <rect x="128" y="28" width="7" height="70" rx="1.5" fill="#39424F"/>
+      <rect x="137" y="28" width="3" height="70" fill="#5B6675"/>
+      <!-- forks -->
+      <rect x="138" y="90" width="46" height="6" rx="2" fill="#2B3440"/>
+      <!-- overhead guard -->
+      <path d="M68 66 V34 Q68 30 72 30 H108 Q112 30 112 34 V52" fill="none" stroke="#39424F" stroke-width="5" stroke-linejoin="round"/>
+      <line x1="90" y1="30" x2="90" y2="40" stroke="#39424F" stroke-width="4"/>
+      <!-- body -->
+      <path d="M44 92 V70 Q44 60 56 60 H118 V92 Z" fill="#F59E0B"/>
+      <path d="M44 92 V72 Q44 60 58 60 H68 V92 Z" fill="#FBBF24"/>
+      <rect x="44" y="81" width="74" height="11" fill="#D97706"/>
+      <!-- seat -->
+      <rect x="78" y="53" width="22" height="6" rx="2" fill="#1F2937"/>
+      <rect x="100" y="38" width="6" height="21" rx="2" fill="#1F2937"/>
+      <rect x="94" y="56" width="4" height="6" fill="#1F2937"/>
+      <!-- steering -->
+      <line x1="110" y1="63" x2="116" y2="51" stroke="#1F2937" stroke-width="3"/>
+      <circle cx="117" cy="49" r="4" fill="none" stroke="#1F2937" stroke-width="3"/>
+      <!-- battery door hint -->
+      <rect x="56" y="66" width="16" height="8" rx="2" fill="#fff" opacity=".38"/>
+      <!-- wheels -->
+      <circle cx="64" cy="94" r="12" fill="#1F2937"/><circle cx="64" cy="94" r="5" fill="#9CA3AF"/>
+      <circle cx="110" cy="94" r="13" fill="#1F2937"/><circle cx="110" cy="94" r="5.5" fill="#9CA3AF"/>
+    </symbol>
+
+    <!-- battery BEFORE (cap open, low level) -->
+    <symbol id="ill-bat-before" viewBox="0 0 200 120">
+      <rect width="200" height="120" fill="url(#gBatBefore)"/>
+      <rect x="24" y="9" width="60" height="4" rx="2" fill="#fff" opacity=".8"/>
+      <rect y="98" width="200" height="22" fill="#C7D0DC"/>
+      <rect y="98" width="200" height="3" fill="#B4BFCD"/>
+      <!-- battery box -->
+      <rect x="42" y="60" width="116" height="42" rx="5" fill="#3B4552"/>
+      <rect x="42" y="60" width="116" height="9" rx="4" fill="#4D5866"/>
+      <!-- open lid -->
+      <path d="M40 60 L160 60 L154 44 L46 44 Z" fill="#5B6675"/>
+      <rect x="46" y="42" width="108" height="4" rx="2" fill="#6B7786"/>
+      <!-- cells -->
+      <rect x="54" y="49" width="18" height="8" rx="2" fill="#1F2937"/>
+      <rect x="76" y="49" width="18" height="8" rx="2" fill="#1F2937"/>
+      <rect x="98" y="49" width="18" height="8" rx="2" fill="#1F2937"/>
+      <rect x="120" y="49" width="18" height="8" rx="2" fill="#1F2937"/>
+      <circle cx="63" cy="45.5" r="4.5" fill="#94A3B8"/>
+      <circle cx="85" cy="45.5" r="4.5" fill="#94A3B8"/>
+      <circle cx="107" cy="45.5" r="4.5" fill="#94A3B8"/>
+      <!-- lifted cap -->
+      <g transform="rotate(-34 140 40)"><rect x="134" y="30" width="14" height="8" rx="2.5" fill="#F59E0B"/></g>
+      <!-- low level gauge -->
+      <rect x="142" y="70" width="9" height="26" rx="4.5" fill="#1B222C" opacity=".55"/>
+      <rect x="143.5" y="86" width="6" height="8.5" rx="2.5" fill="#EF4444"/>
+      <!-- label -->
+      <rect x="54" y="69" width="34" height="17" rx="3" fill="#F8FAFC" opacity=".92"/>
+      <rect x="58" y="74" width="26" height="2.6" rx="1" fill="#94A3B8"/>
+      <rect x="58" y="79.5" width="16" height="2.6" rx="1" fill="#CBD5E1"/>
+      <!-- warning -->
+      <g transform="translate(158 54)">
+        <path d="M10 0 L20 17 H0 Z" fill="#F59E0B"/>
+        <rect x="9" y="6" width="2.2" height="6" rx="1" fill="#fff"/>
+        <circle cx="10.1" cy="14" r="1.3" fill="#fff"/>
+      </g>
+    </symbol>
+
+    <!-- battery AFTER (distilled water refill, full level) -->
+    <symbol id="ill-bat-after" viewBox="0 0 200 120">
+      <rect width="200" height="120" fill="url(#gBatAfter)"/>
+      <rect x="24" y="9" width="60" height="4" rx="2" fill="#fff" opacity=".85"/>
+      <rect y="98" width="200" height="22" fill="#C5D8CE"/>
+      <rect y="98" width="200" height="3" fill="#B2C9BC"/>
+      <!-- battery box -->
+      <rect x="34" y="62" width="112" height="40" rx="5" fill="#3B4552"/>
+      <rect x="34" y="62" width="112" height="9" rx="4" fill="#4D5866"/>
+      <rect x="34" y="58" width="112" height="6" rx="3" fill="#5B6675"/>
+      <!-- caps -->
+      <circle cx="52" cy="55.5" r="4.5" fill="#94A3B8"/>
+      <circle cx="74" cy="55.5" r="4.5" fill="#94A3B8"/>
+      <circle cx="96" cy="55.5" r="4.5" fill="#94A3B8"/>
+      <circle cx="118" cy="55.5" r="4.5" fill="#94A3B8"/>
+      <!-- water level bar -->
+      <rect x="44" y="76" width="64" height="6" rx="3" fill="#38BDF8" opacity=".9"/>
+      <rect x="44" y="76" width="64" height="6" rx="3" fill="none" stroke="#0C4A6E" stroke-opacity=".25"/>
+      <!-- full gauge -->
+      <rect x="128" y="71" width="9" height="25" rx="4.5" fill="#1B222C" opacity=".55"/>
+      <rect x="129.5" y="73" width="6" height="21.5" rx="3" fill="#22C55E"/>
+      <!-- label -->
+      <rect x="46" y="86" width="30" height="11" rx="3" fill="#F8FAFC" opacity=".9"/>
+      <rect x="50" y="90" width="21" height="2.6" rx="1" fill="#94A3B8"/>
+      <!-- funnel -->
+      <path d="M96 44 L118 44 L110 56 L104 56 Z" fill="#94A3B8"/>
+      <!-- pouring jug -->
+      <g transform="rotate(26 154 40)">
+        <rect x="138" y="22" width="36" height="40" rx="8" fill="#7DD3FC"/>
+        <rect x="138" y="22" width="36" height="40" rx="8" fill="none" stroke="#38BDF8" stroke-width="1.6"/>
+        <rect x="141" y="34" width="30" height="15" rx="3" fill="#fff" opacity=".94"/>
+        <text x="156" y="44.5" text-anchor="middle" font-size="8" font-weight="800" fill="#0C4A6E">증류수</text>
+        <rect x="150" y="15" width="11" height="9" rx="2.5" fill="#38BDF8"/>
+        <rect x="140" y="28" width="4" height="26" rx="2" fill="#fff" opacity=".35"/>
+      </g>
+      <!-- stream -->
+      <path d="M132 44 C127 50 126 56 121 62" stroke="#38BDF8" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+      <circle cx="119" cy="70" r="2.6" fill="#38BDF8"/>
+      <circle cx="115" cy="81" r="2.1" fill="#38BDF8" opacity=".85"/>
+      <circle cx="112" cy="90" r="1.7" fill="#38BDF8" opacity=".6"/>
+      <!-- sparkle -->
+      <path d="M176 70 l2.2 5.2 5.2 2.2 -5.2 2.2 -2.2 5.2 -2.2 -5.2 -5.2 -2.2 5.2 -2.2 Z" fill="#22C55E" opacity=".8"/>
+    </symbol>
+
+    <!-- tire (forklift tire close-up) -->
+    <linearGradient id="gTireBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EDF2F8"/><stop offset="1" stop-color="#D8E2EE"/>
+    </linearGradient>
+    <symbol id="ill-tire" viewBox="0 0 200 120">
+      <rect width="200" height="120" fill="url(#gTireBg)"/>
+      <rect x="24" y="9" width="60" height="4" rx="2" fill="#fff" opacity=".85"/>
+      <rect x="118" y="9" width="42" height="4" rx="2" fill="#fff" opacity=".6"/>
+      <rect y="98" width="200" height="22" fill="#C8D2DD"/>
+      <rect y="98" width="200" height="3" fill="#B5C0CD"/>
+      <ellipse cx="100" cy="100" rx="54" ry="4.5" fill="#0F172A" opacity=".16"/>
+      <!-- tread (outer lugs) -->
+      <circle cx="100" cy="65" r="38" fill="#1F2937"/>
+      <circle cx="100" cy="65" r="34.5" fill="none" stroke="#3B4757" stroke-width="9" stroke-dasharray="10 5.2"/>
+      <circle cx="100" cy="65" r="38" fill="none" stroke="#111827" stroke-width="1.6"/>
+      <!-- sidewall -->
+      <circle cx="100" cy="65" r="26" fill="#2B3542"/>
+      <circle cx="100" cy="65" r="26" fill="none" stroke="#1B232E" stroke-width="1.6"/>
+      <!-- rim -->
+      <circle cx="100" cy="65" r="17.5" fill="#CBD5E1"/>
+      <circle cx="100" cy="65" r="17.5" fill="none" stroke="#94A3B8" stroke-width="2"/>
+      <circle cx="100" cy="65" r="6.6" fill="#64748B"/>
+      <g fill="#64748B">
+        <circle cx="100" cy="52.7" r="2.3"/>
+        <circle cx="110.6" cy="58.9" r="2.3"/>
+        <circle cx="110.6" cy="71.1" r="2.3"/>
+        <circle cx="100" cy="77.3" r="2.3"/>
+        <circle cx="89.4" cy="71.1" r="2.3"/>
+        <circle cx="89.4" cy="58.9" r="2.3"/>
+      </g>
+      <!-- subtle sidewall highlight -->
+      <path d="M74 51 a31 31 0 0 1 15 -11" stroke="#4B5563" stroke-width="3" fill="none" stroke-linecap="round" opacity=".55"/>
+    </symbol>
+
+    <!-- icons -->
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.6 17.5a9 9 0 1 1 14.8 0"/><path d="M12 14l3.8-4.4"/><circle cx="12" cy="14" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11.2A7 7 0 0 1 19 9.8C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M4 12h16"/><rect x="7.5" y="7.5" width="3" height="3" rx=".6" fill="currentColor" stroke="none"/><rect x="13.5" y="14" width="3" height="3" rx=".6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v6h-6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4.5A2.5 2.5 0 0 1 2 12.5v-7A2.5 2.5 0 0 1 4.5 3h7A2.5 2.5 0 0 1 14 5.5V6"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.5 13.5l-7 7a2 2 0 0 1-2.8 0l-7.2-7.2V4h9.3l7.7 7.7a2 2 0 0 1 0 1.8z"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.8 6 10.8a6 6 0 0 1-12 0C6 9.8 12 3 12 3z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l2-3h6l2 3h3a2 2 0 0 1 2 2z"/><circle cx="12" cy="13.5" r="3.6"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 17H7a4.5 4.5 0 0 1-.7-8.95A6.5 6.5 0 0 1 19 9.5a3.8 3.8 0 0 1-1 7.5z"/><path d="M12 12v6M9.5 15.5L12 18l2.5-2.5"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><path d="M14 2.5V8h5.5M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><path d="M4 3v14h4M8 17h14M8 3v9M15 3v9h4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6 21.6 19.8H2.4z"/><path d="M12 9.6v4.6"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/></symbol>
+  </defs>
+</svg>
+<template id="tpl-mapsvg"><svg class="map-svg" viewBox="0 0 390 630" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="390" height="630" fill="#E7ECE4"/>
+      <!-- green / hills -->
+      <g fill="#C9DFBC">
+        <path d="M240 0 H390 V120 C365 140 332 132 305 118 C280 105 258 70 240 0 Z"/>
+        <path d="M188 462 C215 432 280 430 322 462 C345 492 338 548 302 580 C270 606 222 600 198 566 C178 532 175 492 188 462 Z"/>
+        <path d="M0 498 C34 480 78 502 98 546 C112 578 104 606 82 630 H0 Z"/>
+        <path d="M330 380 C348 368 374 372 390 386 V444 C368 446 344 434 332 414 C326 404 326 390 330 380 Z"/>
+        <rect x="214" y="262" width="34" height="24" rx="7"/>
+        <rect x="300" y="378" width="30" height="20" rx="7"/>
+        <rect x="108" y="174" width="26" height="18" rx="6"/>
+      </g>
+      <!-- water -->
+      <path d="M86 -10 C72 56 58 110 66 164 C74 214 90 258 86 304 C82 352 64 392 58 434 C52 482 60 550 66 640" fill="none" stroke="#BBD8EC" stroke-width="26" stroke-linecap="round"/>
+      <path d="M400 150 C356 164 312 184 268 190 C218 197 168 186 122 176 C98 170 80 164 72 160" fill="none" stroke="#BBD8EC" stroke-width="13" stroke-linecap="round"/>
+      <path d="M210 300 C216 330 224 360 222 392 C220 420 214 440 210 462" fill="none" stroke="#C9E0F1" stroke-width="4" stroke-linecap="round"/>
+      <!-- built-up blocks -->
+      <g fill="#D7DED3">
+        <!-- 칠곡 -->
+        <rect x="168" y="66" width="26" height="11" rx="2"/><rect x="200" y="66" width="26" height="11" rx="2"/><rect x="232" y="68" width="20" height="11" rx="2"/>
+        <rect x="168" y="82" width="26" height="11" rx="2"/><rect x="200" y="82" width="26" height="11" rx="2"/><rect x="232" y="84" width="20" height="11" rx="2"/>
+        <rect x="168" y="98" width="26" height="11" rx="2"/><rect x="200" y="98" width="26" height="11" rx="2"/>
+        <rect x="176" y="118" width="40" height="10" rx="2"/>
+        <!-- 성서 -->
+        <rect x="100" y="282" width="22" height="9" rx="2"/><rect x="126" y="282" width="22" height="9" rx="2"/><rect x="154" y="282" width="18" height="9" rx="2"/>
+        <rect x="100" y="295" width="22" height="9" rx="2"/><rect x="126" y="295" width="22" height="9" rx="2"/><rect x="154" y="295" width="18" height="9" rx="2"/>
+        <rect x="100" y="308" width="22" height="9" rx="2"/><rect x="154" y="308" width="18" height="9" rx="2"/>
+        <rect x="100" y="321" width="22" height="9" rx="2"/><rect x="126" y="321" width="22" height="9" rx="2"/><rect x="154" y="321" width="18" height="9" rx="2"/>
+        <rect x="100" y="334" width="22" height="9" rx="2"/><rect x="126" y="334" width="22" height="9" rx="2"/>
+        <!-- 달서·서구 -->
+        <rect x="182" y="270" width="24" height="10" rx="2"/><rect x="212" y="270" width="24" height="10" rx="2"/><rect x="242" y="272" width="14" height="10" rx="2"/>
+        <rect x="182" y="285" width="24" height="10" rx="2"/><rect x="212" y="285" width="24" height="10" rx="2"/>
+        <rect x="182" y="300" width="24" height="10" rx="2"/><rect x="212" y="300" width="24" height="10" rx="2"/>
+        <rect x="212" y="316" width="24" height="10" rx="2"/>
+        <rect x="186" y="332" width="50" height="9" rx="2"/>
+        <!-- 수성·동구 -->
+        <rect x="282" y="232" width="22" height="10" rx="2"/><rect x="310" y="232" width="22" height="10" rx="2"/>
+        <rect x="282" y="247" width="22" height="10" rx="2"/><rect x="310" y="247" width="22" height="10" rx="2"/><rect x="338" y="247" width="16" height="10" rx="2"/>
+        <rect x="286" y="266" width="22" height="10" rx="2"/><rect x="314" y="266" width="22" height="10" rx="2"/>
+        <rect x="286" y="300" width="22" height="10" rx="2"/><rect x="314" y="300" width="22" height="10" rx="2"/>
+        <rect x="292" y="316" width="44" height="10" rx="2"/>
+        <!-- 다사 -->
+        <rect x="70" y="222" width="20" height="9" rx="2"/><rect x="96" y="224" width="18" height="9" rx="2"/><rect x="72" y="238" width="20" height="9" rx="2"/>
+        <!-- 화원·옥포 -->
+        <rect x="104" y="354" width="20" height="9" rx="2"/><rect x="130" y="356" width="20" height="9" rx="2"/>
+        <rect x="152" y="364" width="22" height="10" rx="2"/><rect x="180" y="366" width="22" height="10" rx="2"/>
+        <rect x="200" y="402" width="22" height="10" rx="2"/><rect x="152" y="408" width="20" height="9" rx="2"/>
+        <!-- 경산 -->
+        <rect x="314" y="306" width="22" height="9" rx="2"/><rect x="342" y="308" width="18" height="9" rx="2"/><rect x="318" y="322" width="22" height="9" rx="2"/>
+        <!-- 현풍·논공 -->
+        <rect x="86" y="430" width="18" height="8" rx="2"/><rect x="116" y="428" width="20" height="8" rx="2"/><rect x="64" y="438" width="16" height="8" rx="2"/>
+      </g>
+      <!-- local streets -->
+      <g fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".95">
+        <path d="M96 280 V350"/>
+        <path d="M100 270 C140 270 200 268 260 262"/>
+        <path d="M160 64 H256"/>
+        <path d="M64 222 H122"/>
+        <path d="M280 226 H358"/>
+        <path d="M282 296 H340"/>
+        <path d="M90 356 H212"/>
+        <path d="M66 420 H190"/>
+        <path d="M310 300 H366"/>
+        <path d="M128 400 V446"/>
+      </g>
+      <!-- main roads (casing + core) -->
+      <g fill="none" stroke="#DCE2D7" stroke-width="13" stroke-linecap="round">
+        <path d="M0 236 C60 224 110 206 160 210 C220 215 260 236 320 240 C352 242 372 238 390 232"/>
+        <path d="M206 130 C198 190 196 250 204 310 C212 360 226 410 238 470 C244 500 250 522 254 546"/>
+        <path d="M150 250 C144 280 138 320 132 356 C126 388 120 410 118 440"/>
+        <path d="M300 180 C296 230 292 280 286 330 C280 376 268 420 256 460"/>
+        <path d="M20 380 C70 372 120 366 170 372 C220 378 260 392 320 396 C350 398 372 394 390 388"/>
+        <path d="M140 130 C200 140 260 136 330 120 C356 114 376 108 390 102"/>
+      </g>
+      <g fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round">
+        <path d="M0 236 C60 224 110 206 160 210 C220 215 260 236 320 240 C352 242 372 238 390 232"/>
+        <path d="M206 130 C198 190 196 250 204 310 C212 360 226 410 238 470 C244 500 250 522 254 546"/>
+        <path d="M150 250 C144 280 138 320 132 356 C126 388 120 410 118 440"/>
+        <path d="M300 180 C296 230 292 280 286 330 C280 376 268 420 256 460"/>
+        <path d="M20 380 C70 372 120 366 170 372 C220 378 260 392 320 396 C350 398 372 394 390 388"/>
+        <path d="M140 130 C200 140 260 136 330 120 C356 114 376 108 390 102"/>
+      </g>
+      <!-- highway -->
+      <path d="M340 -10 C354 60 352 130 322 210 C302 270 300 350 282 430 C270 500 250 570 246 640" fill="none" stroke="#E4CC90" stroke-width="9" stroke-linecap="round"/>
+      <path d="M340 -10 C354 60 352 130 322 210 C302 270 300 350 282 430 C270 500 250 570 246 640" fill="none" stroke="#FBE3A8" stroke-width="6" stroke-linecap="round"/>
+      <!-- district labels -->
+      <g font-size="11" font-weight="700" fill="#7A8794" letter-spacing="1" style="paint-order:stroke;stroke:#E7ECE4;stroke-width:3.5px;stroke-linejoin:round">
+        <text x="222" y="152" text-anchor="middle">칠곡</text>
+        <text x="302" y="208" text-anchor="middle">북구</text>
+        <text x="340" y="216" text-anchor="middle">동구</text>
+        <text x="310" y="346" text-anchor="middle">수성구</text>
+        <text x="224" y="362" text-anchor="middle">달서구</text>
+        <text x="118" y="252" text-anchor="middle">다사</text>
+        <text x="150" y="394" text-anchor="middle">화원</text>
+        <text x="204" y="432" text-anchor="middle">옥포</text>
+        <text x="48" y="462" text-anchor="middle">논공</text>
+        <text x="170" y="462" text-anchor="middle">현풍</text>
+        <text x="350" y="352" text-anchor="middle">경산</text>
+      </g>
+      <g font-size="10.5" font-weight="700" fill="#6FA3CC" style="paint-order:stroke;stroke:#E7ECE4;stroke-width:3px">
+        <text x="60" y="368" transform="rotate(-74 60 368)" text-anchor="middle">낙동강</text>
+        <text x="232" y="216" text-anchor="middle">금호강</text>
+      </g>
+    </svg></template>
+<div id="app"><div id="view" aria-live="polite"></div></div>
+<div id="modal-root"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="./vendor/qrcode.min.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
