@@ -1,8 +1,8 @@
-/* 서비스코드 v2.0 — 아이폰 PWA 오프라인 우선 서비스워커
+/* 서비스코드 v2.1 — 아이폰 PWA 오프라인 우선 서비스워커
  * 첫 설치 때 앱 셸 전체를 캐시하고, 이후에는 캐시 우선으로 즉시 응답한다.
  * 캐시가 없을 때만 네트워크를 쓰고, 오프라인 탐색 요청은 캐시된 index.html로 돌려보낸다.
  */
-const CACHE = 'servicecode-v2.0';
+const CACHE = 'servicecode-v2.1';
 const PRECACHE = [
   './',
   './index.html',
