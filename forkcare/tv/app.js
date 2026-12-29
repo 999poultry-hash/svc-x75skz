@@ -1122,8 +1122,7 @@
       var warn = v.load != null && Number(v.load) < 47;
       var model = info.site.units && info.site.units[0] ? info.site.units[0].model : '지게차';
       var det;
-      if (v.eng && info.evN === 0) det = '엔진 ' + v.eng.units + '대 · 엔진오일 ' + v.eng.oil + ' · 가동 ' + fmtNum(v.eng.hours) + 'hr';
-      else if (v.eng) det = '증류수 ' + v.water + 'L · 엔진오일 ' + v.eng.oil + ' · 가동 ' + fmtNum(v.eng.hours) + 'hr';
+      if (v.eng) det = (Number(v.water) > 0 ? '증류수 ' + v.water + 'L · ' : '') + '엔진 ' + v.eng.units + '대 · 엔진오일 ' + v.eng.oil + ' · 가동 ' + fmtNum(v.eng.hours) + 'hr';
       else if (warn) det = '부하전압 ' + fmt1(v.load) + 'V · 배터리 주의';
       else if ((v.work || []).indexOf('정기점검') >= 0) det = model + ' · 증류수 ' + v.water + 'L · 2달 점검';
       else det = model + ' · 증류수 ' + v.water + 'L 보충';
@@ -1373,7 +1372,8 @@
         var st = inspStatus(u.inspectDate, today);
         var stCls = st ? st.cls : 'ok';
         var rowCls = 'du-row eng' + (stCls === 'over' ? ' warn stale' : stCls === 'soon' ? ' warn' : stale ? ' stale' : '');
-        var lv = info.visits && info.visits[0] && info.visits[0].eng;
+        var lv = null;
+        for (var lq = 0; lq < info.visits.length; lq++) { if (info.visits[lq].eng) { lv = info.visits[lq].eng; break; } }
         uout.push('<div class="' + rowCls + '">'
           + '<div class="du-top"><span class="pw-badge eng">엔진</span><b class="du-code">' + esc(u.code || u.id) + '</b>'
           + '<span class="du-model">' + esc(u.model || '지게차') + ' · ' + esc(u.fuel || '디젤') + '</span>'
@@ -1727,7 +1727,9 @@
       var pos;
       if (typeof g.lat === 'number' && typeof g.lng === 'number' && isFinite(g.lat) && isFinite(g.lng)) pos = projectLatLng(g.lat, g.lng);
       else pos = placeInDistrict(dKey, dIdx, k);
-      var cv = (visitsByCo[k] || []).slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+      var cv = (visitsByCo[k] || []).map(function (v, i) { return { v: v, i: i }; })
+        .sort(function (a, b) { return String(b.v.at).localeCompare(String(a.v.at)) || b.i - a.i; })
+        .map(function (x) { return x.v; });   // 같은 분(分)에 저장한 기록은 나중에 저장된 것이 위로
       var siteId = 'FA-' + pad2(idx + 1);
       var units = g.units.map(function (u) {
         var uv = (ps.visits || []).filter(function (v) { return v.unitId === u.id; }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
@@ -1744,11 +1746,24 @@
         };
       });
       cv.forEach(function (v, vi) {
+        var ev = null;
+        if (v.eng && typeof v.eng === 'object') {
+          ev = {
+            units: 1,
+            oil: v.eng.oil || '점검',
+            filter: v.eng.filter || '점검',
+            coolant: v.eng.coolant || '정상',
+            air: v.eng.air || '점검',
+            hours: Number(v.eng.hours != null ? v.eng.hours : (v.hours != null ? v.hours : 0)) || 0
+          };
+        }
         visits.push({
           id: 'fv-' + siteId + '-' + vi, siteId: siteId, unitId: v.unitId,
-          at: String(v.at).slice(0, 16), water: v.water != null ? v.water : 5,
-          work: v.work || ['증류수 보충'], base: v.base != null ? v.base : null, load: v.load != null ? v.load : null,
-          tire: v.tire || '', grease: v.grease || [], by: v.by || STAFF, seed: true
+          at: String(v.at).slice(0, 16), water: v.water != null ? v.water : (ev ? 0 : 5),
+          work: v.work || (ev ? ['정기점검'] : ['증류수 보충']), base: v.base != null ? v.base : null, load: v.load != null ? v.load : null,
+          tire: v.tire || '', grease: v.grease || [], by: v.by || STAFF,
+          eng: ev, inspectDate: v.inspectDate || null, plateNo: v.plateNo || null,
+          seed: !!v.seed
         });
       });
       sites.push({
