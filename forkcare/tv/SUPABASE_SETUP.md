@@ -118,9 +118,11 @@ from public.sites where name = '예시기업';
 
 ## 같은 브라우저에서 현장 앱(`/forkcare/`)과 연결하기
 
-- 관제판은 같은 브라우저의 **localStorage(`forkcare.state.v1`)** 에 있는 현장 앱 기록을 읽을 수 있다.
-  `설정/데이터` → **3 · 같은 브라우저 실시간 동기화** → **`현장 앱 기록 불러오기`**
-  (현장 앱 https://999poultry-hash.github.io/svc-x75skz/forkcare/ 를 같은 브라우저에서 한 번 연 뒤 누른다)
+- 현장 앱(https://999poultry-hash.github.io/svc-x75skz/forkcare/) 헤더의 **`TV 관제판`** 버튼으로 관제판을 열 수 있다.
+- 현장 앱에서 방문 기록을 저장하면 **`BroadcastChannel('forkcare-live')` → `forkcare:state-saved`** 메시지를 보내고, 같은 브라우저에 열려 있는 관제판 탭이 **자동으로 현장 앱 기록을 다시 불러와 즉시 갱신**된다. (별도 버튼 불필요 · 수동으로는 `설정/데이터` → **3 · 같은 브라우저 실시간 동기화** → **`현장 앱 기록 불러오기`**)
+- **다른 기기(폰 ↔ TV)까지 이어려면 Supabase를 연결한다.**
+  - 현장 앱 헤더 오른쪽 **⚙(설정 · 연동)** → `Supabase URL` / `Anon Key` 입력 → **`연결 테스트`** → `로컬로 되돌리기`.
+  - 관제판과 **같은 테이블(`sites` · `equipment` · `visits`)** 을 쓴다. 현장 앱은 방문 저장 시 `visits`에 POST하고, `sites`·`equipment`에 해당 업체/호기가 없으면 자동으로 등록한다.
+  - 전송에 실패해도 로컬 저장은 그대로 유지되고, 실패 건은 **미전송 큐**에 쌓여 연결이 돌아오면 자동 재전송된다(설정 화면에 `미전송 N건` 표시).
 - 관제판 탭 여러 개를 켜 두면 **BroadcastChannel `forkcare-live`** 로 서로 즉시 동기화된다.
   (한 탭에서 `방문 완료 체크` → 다른 탭의 핀·KPI·피드·조치 큐가 바로 갱신)
-- 현장 앱 앱 코드는 건드리지 않았다. (기존 PWA 무손상 원칙)

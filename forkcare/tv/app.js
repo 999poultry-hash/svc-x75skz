@@ -1262,7 +1262,7 @@
     saveState();
     broadcast('state-changed');
     renderAll();
-    setFieldStatus('현장 앱 기록 ' + sites.length + '개 업체 · ' + compute().totalUnits + '대를 불러왔습니다 (현장 앱 연동 모드)', 'ok');
+    setFieldStatus('현장 앱 기록 ' + sites.length + '개 업체 · ' + compute().totalUnits + '대를 불러왔습니다 (현장 앱 연동 모드 · 현장 앱 저장 시 자동 반영)', 'ok');
     updateModalStatuses();
     toast('현장 앱 기록 ' + sites.length + '개 업체 불러옴');
   }
@@ -1527,8 +1527,10 @@
               var s = state.sites.filter(function (x) { return x.id === m.siteId; })[0];
               if (s) toast('다른 탭에서 방문 완료 반영 · ' + s.name);
             }
-          } else if (m.type === 'forkcare:state-saved' && state.mode === 'field') {
-            importFieldApp(true);
+          } else if (m.type === 'forkcare:state-saved') {
+            // 현장 앱(/forkcare/)이 기록을 저장할 때마다 BroadcastChannel('forkcare-live')로 보내는 신호
+            if (state.mode === 'supabase') scheduleSync(0);
+            else importFieldApp(true);
           }
         };
       }
@@ -1678,7 +1680,8 @@
       completeVisit: completeVisit,
       applyCsvText: applyCsvText,
       resetDemo: resetDemo,
-      broadcastChannel: CH_NAME
+      broadcastChannel: CH_NAME,
+      importFieldApp: importFieldApp
     };
   }
 

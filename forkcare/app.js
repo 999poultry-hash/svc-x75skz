@@ -8,6 +8,10 @@
 
   var APP_BASE = 'https://999poultry-hash.github.io/svc-x75skz/forkcare/';
   var LS_KEY = 'forkcare.state.v1';
+  var CH_NAME = 'forkcare-live';                      // TV 관제판(/forkcare/tv/)과 같은 BroadcastChannel
+  var LS_SB = 'forkcare.supabase.v1';                 // { url, key } — 비어 있으면 100% 로컬
+  var LS_SB_QUEUE = 'forkcare.sync.queue.v1';         // 아직 Supabase로 못 보낸 방문 id 목록
+  var LS_SB_CATALOG = 'forkcare.supabase.catalog.v1'; // sites·equipment id 매칭 캐시
   var DB_NAME = 'forkcare-photos';
   var DB_STORE = 'photos';
   var CYCLE_DAYS = 28;        // 정기 방문 주기 (4주)
@@ -225,8 +229,349 @@
     return fresh;
   }
   function saveState() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); return true; }
-    catch (e) { toast('브라우저 저장 공간을 쓸 수 없어 이번 화면에만 유지돼요'); return false; }
+    var ok = false;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); ok = true; }
+    catch (e) { toast('브라우저 저장 공간을 쓸 수 없어 이번 화면에만 유지돼요'); }
+    if (ok) notifyStateSaved();
+    return ok;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 3b. TV 실시간 연동 · Supabase 클라우드 동기화 (선택)
+   *  - 저장 직후 BroadcastChannel('forkcare-live')로 forkcare:state-saved 전송 → TV 관제판 즉시 갱신
+   *  - Supabase URL·Anon Key가 있으면 visits 테이블에 POST (sites·equipment는 없으면 자동 등록)
+   *  - 전송 실패해도 로컬 저장은 절대 유지 · 실패 건은 큐에 쌓아 두고 다시 전송
+   * ------------------------------------------------------------------- */
+  var liveChannel = null;
+  function notifyStateSaved() {
+    try {
+      if (!liveChannel && 'BroadcastChannel' in window) liveChannel = new BroadcastChannel(CH_NAME);
+      if (liveChannel) liveChannel.postMessage({ type: 'forkcare:state-saved', ts: Date.now() });
+    } catch (e) {}
+  }
+
+  var cloud = { url: '', key: '' };
+  var cloudState = { status: 'local', msg: '', busy: false };
+  var cloudCatalog = null;
+  var cloudPending = [];
+
+  function normalizeCloudUrl(u) {
+    u = String(u || '').trim().replace(/\/+$/, '');
+    if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+    return u;
+  }
+  function cloudOn() { return !!(cloud.url && cloud.key); }
+  function loadCloudCfg() {
+    try {
+      var raw = localStorage.getItem(LS_SB);
+      if (raw) {
+        var c = JSON.parse(raw);
+        if (c && c.url && c.key) { cloud.url = normalizeCloudUrl(c.url); cloud.key = String(c.key).trim(); return; }
+      }
+    } catch (e) {}
+    cloud.url = ''; cloud.key = '';
+  }
+  function saveCloudCfg() {
+    try {
+      if (cloudOn()) localStorage.setItem(LS_SB, JSON.stringify({ url: cloud.url, key: cloud.key }));
+      else localStorage.removeItem(LS_SB);
+    } catch (e) {}
+  }
+  function loadCloudPending() {
+    try {
+      var raw = localStorage.getItem(LS_SB_QUEUE);
+      var arr = raw ? JSON.parse(raw) : [];
+      cloudPending = Array.isArray(arr) ? arr.filter(function (x) { return typeof x === 'string'; }) : [];
+    } catch (e) { cloudPending = []; }
+  }
+  function saveCloudPending() {
+    try {
+      if (cloudPending.length) localStorage.setItem(LS_SB_QUEUE, JSON.stringify(cloudPending));
+      else localStorage.removeItem(LS_SB_QUEUE);
+    } catch (e) {}
+  }
+  function loadCloudCatalog() {
+    try {
+      var raw = localStorage.getItem(LS_SB_CATALOG);
+      if (raw) {
+        var c = JSON.parse(raw);
+        if (c && Array.isArray(c.sites) && Array.isArray(c.equipment) && c.url === cloud.url) { cloudCatalog = c; return; }
+      }
+    } catch (e) {}
+    cloudCatalog = null;
+  }
+  function saveCloudCatalog(cat) {
+    cloudCatalog = cat;
+    try { localStorage.setItem(LS_SB_CATALOG, JSON.stringify(cat)); } catch (e) {}
+  }
+  function cloudFetch(path, opts) {
+    opts = opts || {};
+    var h = { apikey: cloud.key, Authorization: 'Bearer ' + cloud.key, Accept: 'application/json' };
+    if (opts.headers) for (var k in opts.headers) h[k] = opts.headers[k];
+    opts.headers = h;
+    var ctl = null, to = null;
+    try { ctl = new AbortController(); opts.signal = ctl.signal; to = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 9000); } catch (e) {}
+    return fetch(cloud.url + path, opts).then(function (r) {
+      if (to) clearTimeout(to);
+      return r;
+    }, function (e) {
+      if (to) clearTimeout(to);
+      throw new Error(e && e.name === 'AbortError' ? '응답 시간 초과(9초)' : ((e && e.message) || '네트워크 오류'));
+    });
+  }
+  function cloudJson(path, opts) {
+    return cloudFetch(path, opts).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error('HTTP ' + r.status + (t ? ' · ' + String(t).replace(/\s+/g, ' ').slice(0, 140) : '')); });
+      return r.text().then(function (t) {
+        if (!t) return null;
+        try { return JSON.parse(t); } catch (e) { return null; }
+      });
+    });
+  }
+  function cloudFetchCatalog() {
+    return Promise.all([
+      cloudJson('/rest/v1/sites?select=id,name,address,region,district,lat,lng&limit=500'),
+      cloudJson('/rest/v1/equipment?select=id,site_id,code,model&limit=3000')
+    ]).then(function (j) {
+      var cat = {
+        at: Date.now(), url: cloud.url,
+        sites: Array.isArray(j[0]) ? j[0] : [],
+        equipment: Array.isArray(j[1]) ? j[1] : []
+      };
+      saveCloudCatalog(cat);
+      return cat;
+    });
+  }
+  function hayName(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
+  function regionFromArea(area) {
+    var t = String(area || '');
+    var rules = [
+      ['대구 성서·달서', ['성서', '달서', '달성', '다사', '대구']],
+      ['구미', ['구미']], ['경산 진량', ['경산', '진량']], ['왜관', ['왜관', '칠곡']],
+      ['포항', ['포항']], ['영천', ['영천']], ['김천', ['김천']], ['안동', ['안동']]
+    ];
+    for (var i = 0; i < rules.length; i++) {
+      for (var j = 0; j < rules[i][1].length; j++) if (t.indexOf(rules[i][1][j]) >= 0) return rules[i][0];
+    }
+    return '';
+  }
+  function cloudEnsureSite(unit, cat) {
+    var want = hayName(unit.company);
+    for (var i = 0; i < cat.sites.length; i++) if (hayName(cat.sites[i].name) === want) return Promise.resolve(cat.sites[i]);
+    var body = {
+      name: unit.company || '이름 없는 업체',
+      address: unit.area || '',
+      region: regionFromArea(unit.area),
+      district: '',
+      lat: typeof unit.lat === 'number' ? unit.lat : null,
+      lng: typeof unit.lng === 'number' ? unit.lng : null,
+      unit_count: 1,
+      memo: '포크케어 현장 앱에서 자동 등록'
+    };
+    return cloudJson('/rest/v1/sites', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(body) })
+      .then(function (rows) {
+        var row = Array.isArray(rows) ? rows[0] : rows;
+        if (!row || !row.id) throw new Error('업체 등록 응답에 id가 없습니다');
+        cat.sites.push(row); saveCloudCatalog(cat);
+        return row;
+      });
+  }
+  function cloudEnsureEquipment(site, unit, visit, cat) {
+    for (var i = 0; i < cat.equipment.length; i++) {
+      var e = cat.equipment[i];
+      if (e.site_id === site.id && String(e.code || '') === unit.id) return Promise.resolve(e);
+    }
+    var body = {
+      site_id: site.id, code: unit.id, model: unit.model || '지게차', qr_code: 'forkcare://' + unit.id,
+      load_voltage: visit && visit.load != null ? visit.load : null,
+      load_checked_at: visit && visit.load != null ? dateOnly(visit.at) : null
+    };
+    return cloudJson('/rest/v1/equipment', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(body) })
+      .then(function (rows) {
+        var row = Array.isArray(rows) ? rows[0] : rows;
+        if (!row || !row.id) throw new Error('장비 등록 응답에 id가 없습니다');
+        cat.equipment.push(row); saveCloudCatalog(cat);
+        return row;
+      });
+  }
+  function cloudVisitBody(site, eq, visit) {
+    var ms = Date.parse(String(visit.at).slice(0, 16).replace(' ', 'T') + ':00+09:00');
+    var note = '현장 앱 · ' + workText(visit.work) + (visit.hours != null ? ' · ' + fmtNum(visit.hours) + 'h' : '');
+    return {
+      site_id: site.id,
+      equipment_id: eq && eq.id ? eq.id : null,
+      visited_at: new Date(isFinite(ms) ? ms : Date.now()).toISOString(),
+      water_l: Number(visit.water) || 0,
+      base_voltage: visit.base != null ? Number(visit.base) : null,
+      load_voltage: visit.load != null ? Number(visit.load) : null,
+      tire: visit.tire || '',
+      grease: (visit.grease || []).join(','),
+      photo_url: '',
+      engineer: visit.by || STAFF,
+      note: note
+    };
+  }
+  function cloudPushVisit(visitId) {
+    var visit = null;
+    for (var i = 0; i < state.visits.length; i++) if (state.visits[i].id === visitId) { visit = state.visits[i]; break; }
+    if (!visit) return Promise.resolve(false);
+    var x = unitById(visit.unitId);
+    if (!x) return Promise.resolve(false);
+    var ready = cloudCatalog ? Promise.resolve(cloudCatalog) : cloudFetchCatalog();
+    return ready.then(function (cat) {
+      return cloudEnsureSite(x.u, cat).then(function (site) {
+        return cloudEnsureEquipment(site, x.u, visit, cat).then(function (eq) {
+          return cloudJson('/rest/v1/visits', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify(cloudVisitBody(site, eq, visit))
+          }).then(function () { return true; });
+        });
+      });
+    });
+  }
+  function queueCloudVisit(visitId) {
+    if (cloudPending.indexOf(visitId) < 0) cloudPending.push(visitId);
+    saveCloudPending();
+    refreshCloudUi();
+  }
+  function cloudPushOrQueue(visitId) {
+    if (!cloudOn()) return;
+    setCloudStatus('syncing', 'Supabase로 전송 중...');
+    cloudPushVisit(visitId).then(function () {
+      var ix = cloudPending.indexOf(visitId);
+      if (ix >= 0) { cloudPending.splice(ix, 1); saveCloudPending(); }
+      setCloudStatus('connected', '방문 기록을 Supabase visits 테이블에 저장했습니다 (' + nowTimeKST() + ')');
+    }).catch(function (err) {
+      queueCloudVisit(visitId);
+      setCloudStatus('error', 'Supabase 전송 실패: ' + (err && err.message ? err.message : err) + ' — 로컬에는 저장됨 · 큐에 대기');
+    });
+  }
+  function cloudAfterSave(visit) {
+    if (!cloudOn() || !visit) return;
+    try { cloudPushOrQueue(visit.id); } catch (e) { queueCloudVisit(visit.id); }
+  }
+  function cloudFlushQueue() {
+    if (!cloudOn() || cloudState.busy || !cloudPending.length) { refreshCloudUi(); return Promise.resolve(); }
+    cloudState.busy = true;
+    refreshCloudUi();
+    var ids = cloudPending.slice();
+    var chain = Promise.resolve();
+    var sent = 0, failed = 0;
+    ids.forEach(function (id) {
+      chain = chain.then(function () {
+        return cloudPushVisit(id).then(function (ok) {
+          var ix = cloudPending.indexOf(id);
+          if (ix >= 0) cloudPending.splice(ix, 1); // ok=false(로컬에 없는 기록)도 큐에서 제거
+          if (ok) sent++;
+        }).catch(function () { failed++; });
+      });
+    });
+    return chain.then(function () {
+      cloudState.busy = false;
+      saveCloudPending();
+      if (sent && !failed) setCloudStatus('connected', '대기 중이던 ' + sent + '건을 Supabase로 전송했습니다');
+      else if (failed) setCloudStatus('error', '재전송 실패 ' + failed + '건 — 네트워크가 되면 다시 시도합니다');
+      else refreshCloudUi();
+    });
+  }
+  function setCloudStatus(status, msg) {
+    cloudState.status = status; cloudState.msg = msg || '';
+    refreshCloudUi();
+  }
+  function refreshCloudUi() {
+    var dot = document.getElementById('cfgDot');
+    if (dot) {
+      dot.className = 'cfg-dot' + (cloudOn() ? (cloudState.status === 'error' ? ' err' : ' on') : '');
+      dot.setAttribute('title', cloudOn() ? 'Supabase 연결됨' : '로컬 모드');
+    }
+    var st = document.getElementById('fSbStatus');
+    if (st) {
+      if (cloudState.msg) st.textContent = cloudState.msg;
+      else if (cloudOn()) st.textContent = 'Supabase 연결됨 · ' + cloud.url;
+      else st.textContent = '로컬 모드 — 키 없이 이 폰에만 저장됩니다.';
+      st.className = 'set-status' + (cloudState.status === 'error' ? ' err' : (cloudOn() ? ' ok' : ''));
+    }
+    var q = document.getElementById('fSbQueue');
+    if (q) {
+      if (cloudPending.length) {
+        q.hidden = false;
+        q.innerHTML = '<span>' + icon('i-cloud') + '미전송 <b>' + cloudPending.length + '건</b> 대기 중 · 연결되면 자동 재전송</span>' +
+          (cloudOn() ? '<button type="button" class="set-retry" id="fSbRetry"' + (cloudState.busy ? ' disabled' : '') + '>지금 재전송</button>' : '');
+        var rb = document.getElementById('fSbRetry');
+        if (rb) rb.addEventListener('click', function () { cloudFlushQueue(); });
+      } else {
+        q.hidden = true; q.innerHTML = '';
+      }
+    }
+  }
+  function cloudTestFromUi() {
+    var urlEl = document.getElementById('fSbUrl'), keyEl = document.getElementById('fSbKey');
+    var url = normalizeCloudUrl(urlEl ? urlEl.value : '');
+    var key = keyEl ? keyEl.value.trim() : '';
+    if (!url || !key) { setCloudStatus('error', 'Supabase URL과 Anon Key를 모두 입력해 주세요.'); return; }
+    if (!/^https:\/\//i.test(url)) { setCloudStatus('error', 'Supabase URL은 https:// 로 시작해야 합니다.'); return; }
+    var prev = { url: cloud.url, key: cloud.key };
+    cloud.url = url; cloud.key = key;
+    cloudCatalog = null;
+    setCloudStatus('syncing', '연결 확인 중...');
+    cloudFetchCatalog().then(function (cat) {
+      return cloudJson('/rest/v1/visits?select=id&order=visited_at.desc&limit=3000').then(function (vis) {
+        return { cat: cat, visits: Array.isArray(vis) ? vis.length : 0 };
+      });
+    }).then(function (res) {
+      saveCloudCfg();
+      setCloudStatus('connected', '연결 성공 · sites ' + res.cat.sites.length + ' · equipment ' + res.cat.equipment.length + ' · visits ' + res.visits);
+      toast('Supabase 연결 완료 · ' + res.cat.sites.length + '개 업체');
+      cloudFlushQueue();
+    }).catch(function (err) {
+      cloud.url = prev.url; cloud.key = prev.key;
+      setCloudStatus('error', '연결 실패: ' + (err && err.message ? err.message : err) + ' — URL·Anon Key와 supabase-schema.sql 실행 여부를 확인하세요.');
+      toast('Supabase 연결 실패');
+    });
+  }
+  function cloudDisconnect() {
+    cloud.url = ''; cloud.key = '';
+    saveCloudCfg();
+    cloudState.status = 'local';
+    cloudState.msg = '로컬 모드로 되돌렸습니다 — 키를 지우고 이 폰에만 저장합니다.';
+    refreshCloudUi();
+    toast('로컬 모드로 되돌렸습니다');
+  }
+  function openSettingsModal() {
+    var tvCfgUrl = '', tvCfgKey = '';
+    try {
+      var raw = localStorage.getItem('forkcare.tv.config.v1');
+      if (raw) { var c = JSON.parse(raw); if (c && c.url) { tvCfgUrl = c.url; tvCfgKey = c.key || ''; } }
+    } catch (e) {}
+    var urlVal = cloud.url || tvCfgUrl || '';
+    var keyVal = cloud.key || tvCfgKey || '';
+    var html = '<div class="modal"><div class="modal-card set-card" role="dialog" aria-modal="true" aria-label="설정 · 연동">' +
+      '<div class="modal-grab"></div>' +
+      '<div class="modal-title">' + icon('i-gear') + '설정 · 연동</div>' +
+      '<div class="modal-sub">현장 기록은 이 폰에 먼저 저장됩니다. 아래에서 TV 관제판과 Supabase 클라우드를 연결하면 저장 즉시 TV에 반영됩니다.</div>' +
+      '<div class="set-sec">' +
+        '<div class="set-h"><span>' + icon('i-tv') + 'TV 관제판</span><span class="set-tag">실시간</span></div>' +
+        '<div class="set-desc">같은 브라우저에서 TV 관제판을 열어 두면 <b>기록 저장 즉시</b> 관제판이 자동으로 갱신됩니다. 다른 기기와 이어야 하면 아래 Supabase를 연결하세요.</div>' +
+        '<a class="set-tv-link" id="openTvFromSet" href="./tv/" target="_blank" rel="noopener">' + icon('i-tv') + 'TV 관제판 열기' + icon('i-chev') + '</a>' +
+      '</div>' +
+      '<div class="set-sec">' +
+        '<div class="set-h"><span>' + icon('i-cloud') + 'Supabase 클라우드 연동</span><span class="set-tag">선택</span></div>' +
+        '<label class="set-label"><span>Supabase URL</span><input type="text" id="fSbUrl" placeholder="https://xxxxx.supabase.co" autocomplete="off" spellcheck="false" value="' + esc(urlVal) + '"></label>' +
+        '<label class="set-label"><span>Anon Key (anon public)</span><input type="text" id="fSbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." autocomplete="off" spellcheck="false" value="' + esc(keyVal) + '"></label>' +
+        '<div class="set-status" id="fSbStatus"></div>' +
+        '<div class="set-actions"><button type="button" class="btn-line" id="fSbDisconnect">로컬로 되돌리기</button><button type="button" class="btn-primary2" id="fSbTest">연결 테스트</button></div>' +
+        '<div class="set-queue" id="fSbQueue" hidden></div>' +
+        '<div class="set-hint">TV 관제판과 같은 테이블(<code>sites</code> · <code>equipment</code> · <code>visits</code>)을 씁니다. 키가 비어 있으면 기존처럼 100% 로컬로 동작합니다. 설정 SQL·가이드는 TV 관제판의 <code>설정/데이터</code>에 있습니다.</div>' +
+      '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn-line full" data-close="1">닫기</button></div>' +
+      '</div></div>';
+    showModal(html);
+    refreshCloudUi();
+    var t = document.getElementById('fSbTest');
+    if (t) t.addEventListener('click', cloudTestFromUi);
+    var d = document.getElementById('fSbDisconnect');
+    if (d) d.addEventListener('click', cloudDisconnect);
   }
 
   var dbPromise = null;
@@ -536,7 +881,9 @@
     return '<section class="screen screen-map">' +
       '<header class="map-head"><div class="brand"><span class="brand-mark">' + icon('i-fork') + '</span>' +
       '<div><div class="brand-name">포크케어</div><div class="brand-sub">대구·경북 정기관리</div></div></div>' +
-      '<div class="head-right"><span class="today-chip">' + md(today) + ' ' + weekdayKOR(today) + '</span><span class="avatar">김</span></div></header>' +
+      '<div class="head-right"><a class="tv-btn" id="tvOpenBtn" href="./tv/" target="_blank" rel="noopener" aria-label="TV 관제판 열기" title="TV 관제판 열기">' + icon('i-tv') + 'TV 관제판</a>' +
+      '<span class="today-chip">' + md(today) + ' ' + weekdayKOR(today) + '</span>' +
+      '<button class="gear-btn" id="openSettings" type="button" aria-label="설정 · 연동" title="설정 · 연동">' + icon('i-gear') + '<i class="cfg-dot" id="cfgDot"></i></button></div></header>' +
       '<div class="map-summary"><div class="sum-left"><span class="sum-cap">오늘 챙길 곳</span><b class="sum-num">' + c.todayNeed + '</b><span class="sum-unit">곳</span></div>' +
       '<div class="sum-right">지연 <b class="r">' + c.late + '</b> · 임박 <b class="a">' + c.soon + '</b></div></div>' +
       '<div class="chips" role="group" aria-label="상태 필터">' + chips + '</div>' +
@@ -1446,6 +1793,7 @@
     x.u.qrDamaged = !!form.qrDamaged;
     if (load != null) x.u.loadCheckedAt = dateOnly(at);
     saveState();
+    cloudAfterSave(visit);
     var info = unitInfo(x.u);
     form = null;
     toast('기록 저장 완료 · ' + x.u.company + ' ' + x.u.id + ' → ' + info.badge);
@@ -1492,6 +1840,9 @@
   function bindMap(view) {
     bindCommon(view);
     initMap(view);
+    var gs = document.getElementById('openSettings');
+    if (gs) gs.addEventListener('click', openSettingsModal);
+    refreshCloudUi();
     view.querySelectorAll('[data-mf]').forEach(function (b) {
       b.addEventListener('click', function () {
         ui.mapFilter = b.getAttribute('data-mf');
@@ -1756,6 +2107,11 @@
 
   function init() {
     state = loadState();
+    loadCloudCfg(); loadCloudPending(); loadCloudCatalog();
+    if (cloudOn()) { cloudState.status = 'connected'; cloudState.msg = ''; if (cloudPending.length) setTimeout(cloudFlushQueue, 800); }
+    window.addEventListener('online', function () {
+      if (cloudOn() && cloudPending.length && !cloudState.busy) cloudFlushQueue();
+    });
     navStack = [routeKey()];
     window.addEventListener('hashchange', onHashChange);
     // 방어: 앱 안에서 route 이름이 아닌 해시(#u=...)로 들어오면 지도로 보낸다
@@ -1785,9 +2141,19 @@
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
-    version: '1.1.0',
+    version: '1.2.0',
     getState: function () { return state; },
     getPhotoCache: function () { return photoCache; },
+    getCloud: function () {
+      return {
+        url: cloud.url, connected: cloudOn(), status: cloudState.status, msg: cloudState.msg,
+        pending: cloudPending.slice(), busy: cloudState.busy,
+        catalog: cloudCatalog ? { sites: cloudCatalog.sites.length, equipment: cloudCatalog.equipment.length } : null,
+        channel: CH_NAME
+      };
+    },
+    openSettings: openSettingsModal,
+    cloudFlush: cloudFlushQueue,
     getIDBError: function () { return idbLastError ? String(idbLastError.name || idbLastError.message || idbLastError) : null; },
     todayISO: todayISO,
     counts: counts,
