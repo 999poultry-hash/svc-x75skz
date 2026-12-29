@@ -14,8 +14,12 @@
   var CH_NAME = 'forkcare-live';
   var CYCLE_DAYS = 30;                      // 정기 방문 주기(일)
   var LOAD_CYCLE = 56;                      // 2달 주기 부하전압 점검(일)
-  var BILL_PER_UNIT = 20000;                // 대당 월 청구(가상 샘플 기준)
   var STAFF = '김기사';
+  /* 사무실 TV 보기 전용(읽기 전용) — 설정/데이터는 ?admin=1 로 열었을 때만 노출 */
+  var ADMIN_MODE = (function () {
+    try { return new URLSearchParams(window.location.search).get('admin') === '1'; }
+    catch (e) { return /[?&]admin=1(&|$)/.test(window.location.search); }
+  })();
   var KST_OFF = 9 * 3600 * 1000;
   var DAY_MS = 86400000;
   var TAB_ID = 't-' + Math.random().toString(36).slice(2, 8);
@@ -249,7 +253,7 @@
     }
     // 방문 이력 (최근 5회, 약 30일 간격)
     var visits = [];
-    var doneIdx = TODAY_DONE_INDEX[def.id];
+    var doneIdx = TODAY_DONE_INDEX ? TODAY_DONE_INDEX[def.id] : null;
     var latestMs;
     if (def.daysAgo === 0) {
       latestMs = doneIdx != null ? todayVisitTime(doneIdx) : nowMs - 3600 * 1000;
@@ -494,7 +498,7 @@
       loadCheck: loadCheck,
       week: { done: weekDone, total: state.sites.length, pct: state.sites.length ? Math.round(weekDone / state.sites.length * 1000) / 10 : 0 },
       districtStats: distStats, overallPct: overallPct,
-      month: { visits: monthVisits, water: monthWater, bottles: Math.round(monthWater / 5), avgGap: avgGap, bill: totalUnits * BILL_PER_UNIT, checkRate: checkRate },
+      month: { visits: monthVisits, water: monthWater, bottles: Math.round(monthWater / 5), avgGap: avgGap, checkRate: checkRate },
       allVisits: allVisits
     };
   }
@@ -637,10 +641,11 @@
       el.mapChipS.textContent = '(오늘 남은 ' + remain + '곳)';
     }
     var labeled = D.siteInfos.filter(function (i) { return isLabeled(i.site); }).length;
-    el.mapFoot1.innerHTML = '<b>원 안 = 마지막 방문 후 경과일</b>(30일 주기) · 핀 ' + D.totalSites + '곳 = 전체 ' + D.totalSites + '개 업체 · ' + D.totalUnits + '대' +
-      (D.totalSites > labeled ? ' (큰 핀 ' + labeled + '곳 대표)' : '') + ' · 작은 점 = 배터리 주의 ' + D.battery.count + '건';
-    var footNote = state.mode === 'demo' ? '※ 가상 샘플 데이터 (실제 업체 아님) · ' : state.mode === 'csv' ? '※ 주소록 업로드 데이터 · ' : state.mode === 'supabase' ? '※ Supabase 실시간 데이터 · ' : '※ 현장 앱(/forkcare/) 기록 · ';
-    el.mapFoot2.innerHTML = footNote + '<b>데이터 기준 ' + kstDate(state.updatedAt) + ' ' + kstTime(state.updatedAt) + '</b> · 파란 번호 = 오늘 순회 코스';
+    var footNote = state.mode === 'demo' ? '※ 가상 샘플' : state.mode === 'csv' ? '※ 주소록 데이터' : state.mode === 'supabase' ? '※ Supabase 실시간' : '※ 현장 앱 기록';
+    el.mapFoot1.innerHTML = '<b>원 안 = 방문 후 경과일</b>(30일) · ' + D.totalSites + '개 업체 ' + D.totalUnits + '대' +
+      (D.totalSites > labeled ? ' · 큰 핀 ' + labeled + '곳 대표' : '') + ' · 작은 점 = 배터리 주의 ' + D.battery.count + '건 · 파란 번호 = 순회 코스 · 핀 클릭 = 상세 보기 · ' +
+      footNote + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
+    el.mapFoot2.innerHTML = '';
   }
 
   /* ─────────────── 렌더 : 구역 차트 ─────────────── */
@@ -795,8 +800,6 @@
     el.msWater.textContent = fmtNum(D.month.water) + 'L';
     el.msWaterSub.textContent = '(' + fmtNum(D.month.bottles) + '통 · 5L 기준)';
     el.msGap.textContent = D.month.avgGap + '일';
-    el.msBill.textContent = fmtNum(D.month.bill) + '원';
-    el.msBillSub.textContent = '(' + (state.mode === 'demo' ? '가상 샘플 · ' : '') + D.totalUnits + '대 × 2만 원)';
   }
 
   function renderAll() {
@@ -890,17 +893,10 @@
     if (!uout.length) uout.push('<div class="du-row"><div class="du-id"><b>등록된 장비 없음</b></div></div>');
     $('drUnitList').innerHTML = uout.join('');
 
-    // 하단 버튼
-    var btn = $('btnVisitDone');
+    // 하단 : 보기 전용 안내 (수정 버튼 없음 — 사무실 TV에서 데이터 변경 0건)
     var note = $('drFootNote');
-    if (info.doneToday) {
-      btn.disabled = true;
-      btn.textContent = '✓ 오늘 방문 완료됨 (0일 · +5L 기록)';
-      note.textContent = '오늘 방문 기록이 저장되어 있습니다 · 이 피드는 다음 방문 때 다시 갱신됩니다';
-    } else {
-      btn.disabled = false;
-      btn.textContent = '✓ 방문 완료 체크 (+5L)';
-      note.textContent = '방문 완료 체크 → 오늘 방문 기록 + 증류수 5L 보충이 즉시 반영됩니다';
+    if (note) {
+      note.textContent = (info.doneToday ? '오늘 방문 완료 기록 있음 · ' : '') + '수정은 현장 앱에서만 · 방문 완료·5L 보충은 현장 QR 스캔으로 기록됩니다';
     }
   }
 
@@ -918,46 +914,18 @@
     el.drawerBackdrop.classList.remove('show');
   }
 
-  /* ─────────────── 방문 완료 체크 (+5L) ─────────────── */
+  /* ─────────────── 방문 완료 체크 — 보기 전용 TV에서는 잠금 ───────────────
+   * 사무실 60인치 TV 관제판은 읽기 전용이다. 방문 완료·5L 보충 기록은
+   * 현장 앱(/forkcare/)의 QR 스캔에서만 저장된다. (실수로 데이터가 바뀌는 일 0건)
+   */
   function completeVisit(siteId) {
-    var D = compute();
-    var info = D.byId[siteId];
-    if (!info) return;
-    if (info.doneToday) { toast('오늘 방문은 이미 완료되었습니다', 'warn'); return; }
-    var now = Date.now();
-    var s = info.site;
-    var loadV = info.minLoad != null ? info.minLoad : 48.2;
-    var visit = {
-      id: 'v-' + now.toString(36) + Math.random().toString(36).slice(2, 5),
-      siteId: s.id,
-      at: isoKST(now),
-      water: 5,
-      work: ['정기점검', '증류수 보충'],
-      base: 48.4,
-      load: loadV,
-      tire: '양호',
-      grease: ['구동부', '엑슬'],
-      by: STAFF,
-      tv: true
-    };
-    state.visits.push(visit);
-    (s.units || []).forEach(function (u) { u.lastVisit = kstDate(now); });
-    if (s.lastVisitDate) s.lastVisitDate = kstDate(now);
-    // 샘플 메모의 '초과/1순위' 문구는 방문 완료 후 정리
-    if (s.memo && /초과|1순위/.test(s.memo)) {
-      s.memo = s.memo.replace(/\s*·?\s*30일 주기 \d+일 초과/g, '').replace(/오늘 1순위/g, '오늘 방문 완료').replace(/^\s*·\s*|\s*·\s*$/g, '').trim() || '오늘 방문 완료';
-    }
-    state.updatedAt = now;
-    saveState();
-    broadcast('visit-complete', { siteId: s.id, visitId: visit.id });
-    if (state.mode === 'supabase') pushSupabaseVisit(s, visit);
-    renderAll();
-    var D2 = compute();
-    toast('방문 완료 · ' + s.name + ' +5L (오늘 ' + D2.todayDone + '/' + D2.todayPlanned + '곳 · ' + D2.todayPct.toFixed(1) + '%)');
+    toast('보기 전용 TV에서는 기록할 수 없습니다 · 방문 완료·5L 보충은 현장 앱에서 기록하세요', 'warn');
+    return false;
   }
 
-  /* ─────────────── 설정 모달 ─────────────── */
+  /* ─────────────── 설정 모달 (관리자 · ?admin=1 에서만) ─────────────── */
   function openModal() {
+    if (!ADMIN_MODE) { toast('설정/데이터는 관리자 모드(?admin=1)에서만 열 수 있습니다', 'warn'); return; }
     ui.modalOpen = true;
     $('sbUrl').value = cfg.url || '';
     $('sbKey').value = cfg.key || '';
@@ -1575,11 +1543,8 @@
 
     $('drawerClose').addEventListener('click', closeDrawer);
     el.drawerBackdrop.addEventListener('click', closeDrawer);
-    $('btnVisitDone').addEventListener('click', function () {
-      if (ui.drawerSiteId) completeVisit(ui.drawerSiteId);
-    });
-
-    $('btnSettings').addEventListener('click', openModal);
+    // 보기 전용 : 방문 완료 버튼은 존재하지 않는다 (수정은 현장 앱에서만)
+    if ($('btnSettings')) $('btnSettings').addEventListener('click', openModal);
     $('modalClose').addEventListener('click', closeModal);
     el.modalBackdrop.addEventListener('click', function (ev) { if (ev.target === el.modalBackdrop) closeModal(); });
 
@@ -1644,7 +1609,7 @@
       feedList: $('feedList'),
       queueCount: $('queueCount'), queueSub: $('queueSub'), queueCards: $('queueCards'),
       msMonth: $('msMonth'), msVisits: $('msVisits'), msCheck: $('msCheck'), msWater: $('msWater'), msWaterSub: $('msWaterSub'),
-      msGap: $('msGap'), msBill: $('msBill'), msBillSub: $('msBillSub'),
+      msGap: $('msGap'),
       drawer: $('drawer'), drawerBackdrop: $('drawerBackdrop'),
       modalBackdrop: $('modalBackdrop'), toast: $('toast')
     };
@@ -1652,6 +1617,7 @@
 
   function init() {
     cacheEls();
+    document.body.classList.toggle('admin-mode', ADMIN_MODE);
     cfg = loadCfg();
     activeEngine();
     fitStage();
@@ -1673,7 +1639,9 @@
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용)
     window.__forkcareTV = {
-      version: '1.0',
+      version: '1.1',
+      adminMode: ADMIN_MODE,
+      readOnly: true,
       getState: function () { return state; },
       compute: function () { return compute(); },
       openDrawer: openDrawer,

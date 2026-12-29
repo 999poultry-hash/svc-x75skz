@@ -46,7 +46,11 @@
     </div>
 
     <div class="hdr-actions">
-      <button class="hbtn" id="btnSettings" type="button" title="주소록 CSV · Supabase 연결 설정">
+      <span class="ro-badge" id="roBadge" title="사무실 TV 보기 전용 · 수정은 현장 앱에서만">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/><circle cx="12" cy="15.4" r="1.4" fill="currentColor" stroke="none"/></svg>
+        <span>보기 전용</span>
+      </span>
+      <button class="hbtn admin-only" id="btnSettings" type="button" title="주소록 CSV · Supabase 연결 설정 (관리자 · ?admin=1)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9.1A1.7 1.7 0 0 0 10.13 3V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
         <span>설정/데이터</span>
       </button>
@@ -82,7 +86,7 @@
 
       <div class="map-row">
         <div class="map-box">
-          <svg class="map-svg" viewBox="0 0 840 800" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+          <svg class="map-svg" viewBox="4 40 834 698" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
             <defs>
               <linearGradient id="land" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0" stop-color="#1B2E52"/>
@@ -159,7 +163,7 @@
             <g class="nb-lbl">
               <text x="636" y="60" text-anchor="middle">강원</text>
               <text x="152" y="116" text-anchor="middle">충북</text>
-              <text x="230" y="732" text-anchor="middle">경남</text>
+              <text x="230" y="706" text-anchor="middle">경남</text>
             </g>
             <g class="sea-lbl">
               <text x="806" y="300" text-anchor="middle">동</text>
@@ -180,7 +184,7 @@
             </g>
 
             <!-- compass -->
-            <g transform="translate(798,78)">
+            <g transform="translate(798,84)">
               <circle r="21" fill="#0B1424" fill-opacity=".7" stroke="#5B8DEF" stroke-opacity=".4" stroke-width="1.6"/>
               <path d="M0 -14 L6 6 L0 2 L-6 6 Z" fill="#60A5FA"/>
               <text y="-30" text-anchor="middle" class="comp-t">N</text>
@@ -369,9 +373,9 @@
     <div class="ms-item"><span>방문 완료</span><b id="msVisits">-</b></div>
     <div class="ms-item"><span>2달 점검 이행률</span><b id="msCheck">-</b></div>
     <div class="ms-item"><span>보충</span><b id="msWater">-</b><em id="msWaterSub"></em></div>
-    <div class="ms-item"><span>평균 방문 간격</span><b id="msGap">-</b></div>
-    <div class="ms-item last"><span>청구 예정</span><b id="msBill">-</b><em id="msBillSub"></em></div>
-    <div class="ms-ver">FORKCARE FIELD DASHBOARD · LIVE v1.0 · 1920×1080</div>
+    <div class="ms-item last"><span>평균 방문 간격</span><b id="msGap">-</b></div>
+    <div class="ms-ro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/></svg><span>보기 전용 관제 화면 · 수정은 현장 앱에서만</span></div>
+    <div class="ms-ver">FORKCARE FIELD DASHBOARD · LIVE v1.1 · 1920×1080</div>
   </footer>
 
 
@@ -403,8 +407,13 @@
     </section>
   </div>
   <div class="dr-foot">
-    <div class="dr-foot-note" id="drFootNote">방문 완료 체크 → 오늘 방문 기록 + 증류수 5L 보충이 즉시 반영됩니다</div>
-    <button type="button" class="btn-visit" id="btnVisitDone">✓ 방문 완료 체크 (+5L)</button>
+    <div class="dr-ro">
+      <span class="dr-ro-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/><circle cx="12" cy="15.4" r="1.4" fill="currentColor" stroke="none"/></svg>
+        <b>보기 전용</b>
+      </span>
+      <span class="dr-ro-txt" id="drFootNote">수정은 현장 앱에서만 · 방문 완료·증류수 5L 기록은 현장 QR 스캔으로만 저장됩니다</span>
+    </div>
   </div>
 </aside>
 
