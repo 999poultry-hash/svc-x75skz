@@ -6,6 +6,7 @@
 -- 테이블: public.sites / public.equipment / public.visits
 --   · sites     업체(거래처) — 주소·구역·좌표·대수·담당·메모
 --   · equipment 장비(호기)   — 사이트별 지게차, 호기 코드·모델·QR·최근 부하전압·2달 점검일
+--                              + 기종(fuel_type: electric/전동 · diesel·lpg/엔진) · 번호판(plate_no) · 엔진 정기검사일(inspection_date) · 가동시간(hour_meter)
 --   · visits    방문 기록    — 방문 시각·5L 보충량·기본/부하전압·타이어·그리스·사진 URL·기사명
 -- 실시간: supabase_realtime publication 에 세 테이블 추가 (관제판이 즉시 반영)
 -- 보안:   이 파일은 빠른 프로토타입용으로 anon 키 읽기/쓰기를 허용한다.
@@ -17,8 +18,8 @@ create extension if not exists pgcrypto;
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- 1) sites — 업체(거래처)
---    구역(region) 예: '대구 성서·달서', '구미', '경산 진량', '왜관', '포항', '영천', '김천', '안동'
---    ※ 지역명은 관제판 지도의 8개 구역과 자동 매칭된다. (대구/구미/경산/왜관/포항/영천/김천/안동)
+--    구역(region) 예: '대구 성서·달서', '구미', '경산 진량', '왜관', '포항', '영천', '김천', '안동', '서울', '오송', '부산', '함안', '거제', '산청'
+--    ※ 지역명·주소는 관제판 전국 지도의 시·군과 자동 매칭된다. (위도·경도가 있으면 전국 어디든 그 좌표로 표시)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists public.sites (
   id          uuid primary key default gen_random_uuid(),
@@ -45,12 +46,21 @@ create table if not exists public.equipment (
   code             text not null default '',          -- 호기 코드 (예: 'F-014-01')
   model            text not null default '',          -- 모델 (예: '도요타 8FBR15')
   qr_code          text not null default '',          -- QR 스티커 값 (URL 또는 코드)
-  load_voltage     numeric(4,1),                      -- 최근 부하전압(V) — 47.0 미만이면 관제판 '배터리 주의'
-  load_checked_at  date,                              -- 최근 2달 주기 부하전압 점검일 (56일 주기 계산)
+  load_voltage     numeric(4,1),                      -- 최근 부하전압(V) — 전동만. 47.0 미만이면 관제판 '배터리 주의'
+  load_checked_at  date,                              -- 최근 2달 주기 부하전압 점검일 (전동, 56일 주기 계산)
+  fuel_type        text not null default 'electric',  -- 기종: 'electric'(전동) / 'diesel' · 'lpg' · 'engine'(엔진)
+  plate_no         text not null default '',          -- 건설기계 등록번호판 (엔진차, 예: '경북04가0001' — 가상 번호)
+  inspection_date  date,                              -- 엔진 정기검사 만료일 (30일 이내 임박 · 지나면 초과)
+  hour_meter       integer,                           -- 엔진 가동시간계(hr)
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
 create index if not exists equipment_site_idx on public.equipment(site_id);
+-- 기존 설치 호환: v1.2에서 추가된 선택 컬럼 (이미 있으면 무시 — 여러 번 실행해도 안전)
+alter table public.equipment add column if not exists fuel_type       text not null default 'electric';
+alter table public.equipment add column if not exists plate_no        text not null default '';
+alter table public.equipment add column if not exists inspection_date date;
+alter table public.equipment add column if not exists hour_meter      integer;
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- 3) visits — 방문 기록 (5L 보충·부하전압 이력)
@@ -169,13 +179,14 @@ insert into public.sites (id, name, address, region, district, lat, lng, unit_co
   ('11111111-1111-4111-8111-111111111103', '샘플냉동', '경북 칠곡군 왜관읍 00 (가상)',     '왜관',          '경북 칠곡', 35.9860, 128.3970, 1, '054-000-0003', '가상 샘플 업체')
 on conflict (id) do nothing;
 
-insert into public.equipment (id, site_id, code, model, qr_code, load_voltage, load_checked_at) values
-  ('22222222-2222-4222-8222-222222222101', '11111111-1111-4111-8111-111111111101', 'F-S01-01', '도요타 8FBR15', 'forkcare://S01-01', 48.4, current_date - 40),
-  ('22222222-2222-4222-8222-222222222102', '11111111-1111-4111-8111-111111111101', 'F-S01-02', '니찌유 FBR15',  'forkcare://S01-02', 48.1, current_date - 12),
-  ('22222222-2222-4222-8222-222222222103', '11111111-1111-4111-8111-111111111101', 'F-S01-03', '두산 BR20S',    'forkcare://S01-03', 47.8, current_date - 50),
-  ('22222222-2222-4222-8222-222222222104', '11111111-1111-4111-8111-111111111102', 'F-S02-01', '스미토모 1.5t', 'forkcare://S02-01', 46.8, current_date - 8),
-  ('22222222-2222-4222-8222-222222222105', '11111111-1111-4111-8111-111111111102', 'F-S02-02', '도요타 7FBRS15','forkcare://S02-02', 48.6, current_date - 30),
-  ('22222222-2222-4222-8222-222222222106', '11111111-1111-4111-8111-111111111103', 'F-S03-01', '클라크 C25',    'forkcare://S03-01', 48.2, current_date - 20)
+insert into public.equipment (id, site_id, code, model, qr_code, load_voltage, load_checked_at, fuel_type, plate_no, inspection_date, hour_meter) values
+  ('22222222-2222-4222-8222-222222222101', '11111111-1111-4111-8111-111111111101', 'F-S01-01', '도요타 8FBR15', 'forkcare://S01-01', 48.4, current_date - 40, 'electric', '', null, null),
+  ('22222222-2222-4222-8222-222222222102', '11111111-1111-4111-8111-111111111101', 'F-S01-02', '니찌유 FBR15',  'forkcare://S01-02', 48.1, current_date - 12, 'electric', '', null, null),
+  ('22222222-2222-4222-8222-222222222103', '11111111-1111-4111-8111-111111111101', 'F-S01-03', '두산 BR20S',    'forkcare://S01-03', 47.8, current_date - 50, 'electric', '', null, null),
+  ('22222222-2222-4222-8222-222222222104', '11111111-1111-4111-8111-111111111102', 'F-S02-01', '스미토모 1.5t', 'forkcare://S02-01', 46.8, current_date - 8,  'electric', '', null, null),
+  ('22222222-2222-4222-8222-222222222105', '11111111-1111-4111-8111-111111111102', 'F-S02-02', '도요타 7FBRS15','forkcare://S02-02', 48.6, current_date - 30, 'electric', '', null, null),
+  ('22222222-2222-4222-8222-222222222106', '11111111-1111-4111-8111-111111111103', 'F-S03-01', '클라크 C25',    'forkcare://S03-01', 48.2, current_date - 20, 'electric', '', null, null),
+  ('22222222-2222-4222-8222-222222222107', '11111111-1111-4111-8111-111111111103', 'F-S03-02', '두산 D30S',     'forkcare://S03-02', null, null,                'diesel',   '경북04가0001', current_date + 20, 1240)
 on conflict (id) do nothing;
 
 -- 방문 기록: 오늘 기준 상대 시각 (관제판의 방문완료 체크(+5L)도 같은 테이블에 insert 된다)
@@ -191,9 +202,12 @@ on conflict (id) do nothing;
 --   · 새 업체 추가
 --       insert into public.sites (name, address, region, district, lat, lng, unit_count, phone, memo)
 --       values ('예시기업', '대구 달서구 ...', '대구 성서·달서', '대구', 35.84, 128.51, 5, '053-000-0000', '비고');
---   · 업체의 장비 추가
+--   · 업체의 장비 추가 (전동)
 --       insert into public.equipment (site_id, code, model, qr_code)
 --       select id, 'F-01-01', '도요타 8FBR15', 'forkcare://F-01-01' from public.sites where name = '예시기업';
+--   · 업체의 엔진 장비 추가 (디젤 · 번호판 · 정기검사일 · 가동시간)
+--       insert into public.equipment (site_id, code, model, qr_code, fuel_type, plate_no, inspection_date, hour_meter)
+--       select id, 'F-01-02', '두산 D30S', 'forkcare://F-01-02', 'diesel', '경북04가0001', current_date + 20, 1240 from public.sites where name = '예시기업';
 --   · 확인
 --       select * from public.sites order by created_at desc;
 --       select * from public.visits order by visited_at desc limit 20;

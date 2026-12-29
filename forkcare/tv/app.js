@@ -24,20 +24,67 @@
   var DAY_MS = 86400000;
   var TAB_ID = 't-' + Math.random().toString(36).slice(2, 8);
 
+  /* ─────────────── 전국 구역(시·군)·권역 ─────────────── */
+  /* 단일 투영: X=(lng-124.0)*80.7, Y=(38.9-lat)*100 (1°위도=100 · 1°경도=80.7 ≈ cos 36.2° 보정) */
+  var GEO = { lon0: 124.0, lat0: 38.9, kx: 80.7, ky: 100.0 };
   var DISTRICTS = [
-    { key: 'daegu',      name: '대구 성서·달서', ax: 330, ay: 612 },
-    { key: 'gumi',       name: '구미',          ax: 210, ay: 470 },
-    { key: 'gyeongsan',  name: '경산 진량',      ax: 505, ay: 590 },
-    { key: 'waegwan',    name: '왜관',           ax: 225, ay: 560 },
-    { key: 'pohang',     name: '포항',           ax: 700, ay: 490 },
-    { key: 'yeongcheon', name: '영천',           ax: 548, ay: 512 },
-    { key: 'gimcheon',   name: '김천',           ax: 105, ay: 440 },
-    { key: 'andong',     name: '안동',           ax: 432, ay: 252 }
+    { key: 'daegu',      name: '대구 성서·달서', lat: 35.8400, lng: 128.5800, group: 'dg-daegu' },
+    { key: 'gyeongsan',  name: '경산 진량',      lat: 35.8500, lng: 128.8000, group: 'dg-daegu' },
+    { key: 'gumi',       name: '구미',           lat: 36.1200, lng: 128.3500, group: 'dg-gumi' },
+    { key: 'waegwan',    name: '왜관',           lat: 35.9700, lng: 128.4000, group: 'dg-gumi' },
+    { key: 'gimcheon',   name: '김천',           lat: 36.1400, lng: 128.1200, group: 'dg-gumi' },
+    { key: 'pohang',     name: '포항',           lat: 36.0300, lng: 129.3500, group: 'dg-pohang' },
+    { key: 'yeongcheon', name: '영천',           lat: 35.9700, lng: 128.9400, group: 'dg-pohang' },
+    { key: 'andong',     name: '안동',           lat: 36.5700, lng: 128.7300, group: 'dg-pohang' },
+    { key: 'busan',      name: '부산',           lat: 35.1600, lng: 129.0500, group: 'gn' },
+    { key: 'haman',      name: '함안',           lat: 35.2800, lng: 128.5000, group: 'gn' },
+    { key: 'geoje',      name: '거제',           lat: 34.8800, lng: 128.6200, group: 'gn' },
+    { key: 'sancheong',  name: '산청',           lat: 35.4200, lng: 127.8700, group: 'gn' },
+    { key: 'seoul',      name: '서울·수도권',    lat: 37.5200, lng: 126.9200, group: 'seoul' },
+    { key: 'osong',      name: '충청(오송)',     lat: 36.6200, lng: 127.3300, group: 'chung' },
+    { key: 'gwangju',    name: '광주·전남',      lat: 35.1600, lng: 126.8500, group: 'other' },
+    { key: 'jeonju',     name: '전주·전북',      lat: 35.8200, lng: 127.1500, group: 'other' },
+    { key: 'gangwon',    name: '강원',           lat: 37.7500, lng: 128.0000, group: 'other' },
+    { key: 'ulsan',      name: '울산',           lat: 35.5400, lng: 129.3100, group: 'other' },
+    { key: 'jeju',       name: '제주',           lat: 33.5000, lng: 126.5300, group: 'other' }
   ];
   var DIST_BY_KEY = {};
   DISTRICTS.forEach(function (d) { DIST_BY_KEY[d.key] = d; });
+  var DG_KEYS = ['daegu', 'gyeongsan', 'waegwan', 'gumi', 'gimcheon', 'pohang', 'yeongcheon', 'andong'];
+  var REGION_GROUPS = [
+    { key: 'dg-daegu',  name: '대구·경산',          keys: ['daegu', 'gyeongsan'] },
+    { key: 'dg-gumi',   name: '구미·왜관·김천',      keys: ['gumi', 'waegwan', 'gimcheon'] },
+    { key: 'dg-pohang', name: '포항·영천·안동',      keys: ['pohang', 'yeongcheon', 'andong'] },
+    { key: 'gn',        name: '부산·함안·거제·산청', keys: ['busan', 'haman', 'geoje', 'sancheong'] },
+    { key: 'seoul',     name: '서울·수도권',         keys: ['seoul'] },
+    { key: 'chung',     name: '충청(오송)',          keys: ['osong'] },
+    { key: 'other',     name: '기타 지역',           keys: ['gwangju', 'jeonju', 'gangwon', 'ulsan', 'jeju', 'other'] }
+  ];
+  /* 지도 모드별 viewBox · 단위당 화면 px (1920×1080 · map-box 880×706 기준) */
+  var MAP_VIEWS = {
+    nation: { vb: [-76, -14, 775, 622], u: 880 / 775, label: '전국 경과일 히트맵' },
+    dg:     { vb: [272, 175, 222, 178], u: 880 / 222, label: '대구·경북 경과일 히트맵' }
+  };
+  var DG_S = 1.055 / (880 / 222);   // v1.1 좌표 단위 → v1.2 대구·경북 좌표 단위 (화면 크기 동일 유지)
+  /* 전국 모드 허브 라벨 (전국 지도에서 라벨 카드를 띄우는 대표 업체) */
+  var NATION_HUBS = {
+    'F-35': { label: '서울',       side: 'left',  dy: -12 },
+    'F-37': { label: '오송(충북)', side: 'left',  dy: -12 },
+    'F-02': { label: '구미',       side: 'above', dx: -10, dy: -10 },
+    'F-09': { label: '안동',       side: 'above', dy: -12 },
+    'F-08': { label: '포항',       side: 'right', dy: -12 },
+    'F-39': { label: '부산',       side: 'right', dy: -12 },
+    'F-41': { label: '함안',       side: 'above', dy: -4 },
+    'F-43': { label: '거제',       side: 'right', dy: 5 },
+    'F-44': { label: '산청',       side: 'left',  dy: 7 }
+  };
+  /* 대구·경북 클러스터 라벨 (전국 모드) — 화면(880×706) 기준 좌상단 */
+  var NATION_CLUSTER = { siteId: 'F-05', label: '대구·경북', sx: 600, sy: 362 };
 
   var MODELS = ['도요타 8FBR15', '니찌유 FBR15', '두산 BR20S', '스미토모 1.5t', '클라크 C25', '도요타 7FBRS15', '니찌유 FBR18'];
+  var ENGINE_MODELS = ['두산 D30S', '현대 30D', '도요타 8FD25', '도요타 8FGL15'];   // 디젤·디젤·디젤·LPG
+  var ENGINE_FUELS = ['디젤', '디젤', '디젤', 'LPG'];
+  var PLATE_PREFIX = { daegu: '대구', seoul: '서울', osong: '충북', busan: '부산', haman: '경남', geoje: '경남', sancheong: '경남' };
   var GREASE_SETS = [
     ['구동부', '엑슬'],
     ['구동부', '엑슬', '마스트'],
@@ -45,56 +92,64 @@
     ['구동부', '엑슬', '마스트', '사이드쉬프트']
   ];
   var WATERS = [5, 5, 10, 5, 20, 5, 5, 10, 5, 15];
-  var TODAY_WATERS = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 10, 10, 20, 20, 20]; // 18곳 합 145L = 29통
+  var TODAY_WATERS = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 10, 10, 20, 20, 20, 5]; // 19곳(엔진 전용 0L 반영) 합 140L
   var CIRCLED = ['①', '②', '③', '④', '⑤'];
 
-  /* ─────────────── 가상 샘플 (실제 업체·개인정보 없음) ─────────────── */
-  /* 대수 합 320대 · 34개 업체 · 8개 구역 (전부 가상 이름/가상 연락처) */
+  /* ─────────────── 가상 샘플 (실제 업체·개인정보·실번호판 없음) ─────────────── */
+  /* 대수 합 440대 · 45개 업체 · 6개 권역 · 전동 364대 / 엔진 76대 (전부 가상 이름·가상 연락처·가상 번호판) */
   var SEED_DEFS = [
-    /* ── 대표 핀 9곳 (지도에 큰 핀 + 라벨) ── */
-    { id: 'F-01', name: '김천물류', d: 'gimcheon',   units: 8,  daysAgo: 9,  x: 95,  y: 438, primary: true, lx: -85, ly: -86, stale: 2, phone: '054-000-0001', addr: '경북 김천시 공단로 00 (가상)', memo: '증류수 5L 정기 보충 · 30일 주기' },
-    { id: 'F-02', name: '구미정밀', d: 'gumi',       units: 14, daysAgo: 22, x: 195, y: 470, primary: true, lx: -41, ly: -86, stale: 3, phone: '054-000-0002', addr: '경북 구미시 1공단로 00 (가상)', memo: '2달 주기 점검(부하전압) 진행 중' },
-    { id: 'F-03', name: '왜관정밀', d: 'waegwan',    units: 2,  daysAgo: 64, x: 215, y: 548, primary: true, lx: -207, ly: 10, stale: 0, route: 1, phone: '054-000-0003', addr: '경북 칠곡군 왜관읍 공단로 00 (가상)', memo: '30일 주기 34일 초과 · 오늘 1순위' },
-    { id: 'F-04', name: '칠곡냉동', d: 'waegwan',    units: 6,  daysAgo: 37, x: 332, y: 428, primary: true, lx: 36,  ly: -26, stale: 0, route: 2, phone: '054-000-0004', addr: '경북 칠곡군 왜관읍 냉동로 00 (가상)', memo: '부하전압 46.8V · 배터리 주의' },
-    { id: 'F-05', name: '성서물류', d: 'daegu',      units: 18, daysAgo: 5,  x: 352, y: 612, primary: true, lx: -70, ly: 38, stale: 2, phone: '053-000-0005', addr: '대구 달서구 성서공단로 00 (가상)', memo: '성서공단 대형 창고 · 18대' },
-    { id: 'F-06', name: '경산푸드', d: 'gyeongsan',  units: 12, daysAgo: 14, x: 498, y: 588, primary: true, lx: -20, ly: 36, stale: 2, phone: '053-000-0006', addr: '경북 경산시 진량읍 공단로 00 (가상)', memo: '식품 냉장 창고 · 월 2회' },
-    { id: 'F-07', name: '영천제지', d: 'yeongcheon', units: 9,  daysAgo: 27, x: 548, y: 512, primary: true, lx: -30, ly: -86, stale: 2, phone: '054-000-0007', addr: '경북 영천시 공단로 00 (가상)', memo: '부하전압 46.4V · 배터리 주의' },
-    { id: 'F-08', name: '포항스틸', d: 'pohang',     units: 12, daysAgo: 26, x: 708, y: 492, primary: true, lx: -68, ly: 38, stale: 5, phone: '054-000-0008', addr: '경북 포항시 철강공단로 00 (가상)', memo: '대형 3톤 포함 · 중량물' },
-    { id: 'F-09', name: '안동농산', d: 'andong',     units: 5,  daysAgo: 41, x: 432, y: 252, primary: true, lx: 38,  ly: -26, stale: 0, route: 3, phone: '054-000-0009', addr: '경북 안동시 농공단지로 00 (가상)', memo: '2달 주기 점검 미완 · 30일 주기 11일 초과' },
-
-    /* ── 그 외 업체 25곳 (작은 핀, 클릭 시 동일 드로어) ── */
-    { id: 'F-10', name: '다사금속',  d: 'daegu',      units: 12, daysAgo: 0,  x: 296, y: 540, stale: 0, phone: '053-000-0010', addr: '대구 달성군 다사읍 문산공단 00 (가상)', memo: '증류수 5L · 부하전압 정상' },
-    { id: 'F-11', name: '성서포장',  d: 'daegu',      units: 10, daysAgo: 0,  x: 425, y: 600, stale: 2, phone: '053-000-0011', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
-    { id: 'F-12', name: '달서기계',  d: 'daegu',      units: 14, daysAgo: 0,  x: 388, y: 646, stale: 1, phone: '053-000-0012', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
-    { id: 'F-13', name: '월배물류',  d: 'daegu',      units: 14, daysAgo: 0,  x: 205, y: 606, stale: 1, phone: '053-000-0013', addr: '대구 달서구 월배로 00 (가상)', memo: '' },
-    { id: 'F-14', name: '죽전금속',  d: 'daegu',      units: 12, daysAgo: 0,  x: 446, y: 548, stale: 1, phone: '053-000-0014', addr: '대구 달서구 죽전로 00 (가상)', memo: '' },
-    { id: 'F-15', name: '화원정밀',  d: 'daegu',      units: 10, daysAgo: 0,  x: 256, y: 642, stale: 1, phone: '053-000-0015', addr: '대구 달성군 화원읍 00 (가상)', memo: '' },
-    { id: 'F-16', name: '대구신소재', d: 'daegu',     units: 12, daysAgo: 19, x: 390, y: 568, stale: 1, phone: '053-000-0016', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
-    { id: 'F-17', name: '성주물류',  d: 'daegu',      units: 12, daysAgo: 24, x: 350, y: 540, stale: 0, phone: '053-000-0017', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
-    { id: 'F-18', name: '구미산업',  d: 'gumi',       units: 10, daysAgo: 0,  x: 130, y: 505, stale: 2, phone: '054-000-0018', addr: '경북 구미시 2공단로 00 (가상)', memo: '' },
-    { id: 'F-19', name: '구미정공',  d: 'gumi',       units: 8,  daysAgo: 0,  x: 265, y: 475, stale: 2, phone: '054-000-0019', addr: '경북 구미시 1공단로 00 (가상)', memo: '' },
-    { id: 'F-20', name: '금오금속',  d: 'gumi',       units: 8,  daysAgo: 16, x: 128, y: 430, stale: 1, phone: '054-000-0020', addr: '경북 구미시 3공단로 00 (가상)', memo: '' },
-    { id: 'F-21', name: '구미전자',  d: 'gumi',       units: 6,  daysAgo: 0,  x: 112, y: 550, stale: 1, phone: '054-000-0021', addr: '경북 구미시 4공단로 00 (가상)', memo: '' },
-    { id: 'F-22', name: '경산물류',  d: 'gyeongsan',  units: 8,  daysAgo: 29, x: 560, y: 600, stale: 0, planToday: true, phone: '053-000-0022', addr: '경북 경산시 진량읍 공단로 00 (가상)', memo: '오늘 남은 4곳 중 1곳 (예정)' },
-    { id: 'F-23', name: '진량산업',  d: 'gyeongsan',  units: 8,  daysAgo: 0,  x: 590, y: 560, stale: 2, phone: '053-000-0023', addr: '경북 경산시 진량읍 00 (가상)', memo: '' },
-    { id: 'F-24', name: '압량기계',  d: 'gyeongsan',  units: 6,  daysAgo: 0,  x: 450, y: 655, stale: 1, phone: '053-000-0024', addr: '경북 경산시 압량읍 00 (가상)', memo: '' },
-    { id: 'F-25', name: '경산금속',  d: 'gyeongsan',  units: 6,  daysAgo: 0,  x: 630, y: 600, stale: 1, phone: '053-000-0025', addr: '경북 경산시 진량읍 00 (가상)', memo: '' },
-    { id: 'F-26', name: '칠곡산업',  d: 'waegwan',    units: 14, daysAgo: 0,  x: 170, y: 592, stale: 1, phone: '054-000-0026', addr: '경북 칠곡군 왜관읍 00 (가상)', memo: '' },
-    { id: 'F-27', name: '북삼포장',  d: 'waegwan',    units: 12, daysAgo: 0,  x: 262, y: 590, stale: 0, phone: '054-000-0027', addr: '경북 칠곡군 북삼읍 00 (가상)', memo: '' },
-    { id: 'F-28', name: '포항제강',  d: 'pohang',     units: 7,  daysAgo: 0,  x: 682, y: 428, stale: 2, phone: '054-000-0028', addr: '경북 포항시 철강공단로 00 (가상)', memo: '' },
-    { id: 'F-29', name: '영일금속',  d: 'pohang',     units: 6,  daysAgo: 0,  x: 650, y: 610, stale: 2, phone: '054-000-0029', addr: '경북 포항시 남구 00 (가상)', memo: '' },
-    { id: 'F-30', name: '포항금속',  d: 'pohang',     units: 5,  daysAgo: 0,  x: 665, y: 390, stale: 2, phone: '054-000-0030', addr: '경북 포항시 북구 00 (가상)', memo: '' },
-    { id: 'F-31', name: '영천기계',  d: 'yeongcheon', units: 9,  daysAgo: 7,  x: 620, y: 520, stale: 1, phone: '054-000-0031', addr: '경북 영천시 공단로 00 (가상)', memo: '' },
-    { id: 'F-32', name: '청통물류',  d: 'yeongcheon', units: 8,  daysAgo: 0,  x: 480, y: 520, stale: 1, phone: '054-000-0032', addr: '경북 영천시 청통면 00 (가상)', memo: '' },
-    { id: 'F-33', name: '김천산업',  d: 'gimcheon',   units: 10, daysAgo: 3,  x: 62,  y: 486, stale: 1, phone: '054-000-0033', addr: '경북 김천시 공단로 00 (가상)', memo: '' },
-    { id: 'F-34', name: '안동산업',  d: 'andong',     units: 7,  daysAgo: 12, x: 390, y: 200, stale: 0, phone: '054-000-0034', addr: '경북 안동시 농공단지로 00 (가상)', memo: '' }
+    { id: 'F-01', name: '김천물류', d: 'gimcheon', units: 8, daysAgo: 9, lat: 36.1691, lng: 128.1000, primary: true, lx: -97, ly: -85, stale: 2, eng: 2, phone: '054-000-0001', addr: '경북 김천시 공단로 00 (가상)', memo: '증류수 5L 정기 보충 · 30일 주기' },
+    { id: 'F-02', name: '구미정밀', d: 'gumi', units: 14, daysAgo: 22, lat: 36.1002, lng: 128.3000, primary: true, lx: -257, ly: -20, stale: 3, eng: 3, phone: '054-000-0002', addr: '경북 구미시 1공단로 00 (가상)', memo: '2달 주기 점검(부하전압) 진행 중' },
+    { id: 'F-03', name: '왜관정밀', d: 'waegwan', units: 2, daysAgo: 64, lat: 35.9321, lng: 128.3400, primary: true, lx: -250, ly: 22, stale: 0, route: 1, phone: '054-000-0003', addr: '경북 칠곡군 왜관읍 공단로 00 (가상)', memo: '30일 주기 34일 초과 · 오늘 1순위' },
+    { id: 'F-04', name: '칠곡냉동', d: 'waegwan', units: 6, daysAgo: 37, lat: 36.1907, lng: 128.5740, primary: true, lx: -69, ly: -100, stale: 0, route: 2, phone: '054-000-0004', addr: '경북 칠곡군 왜관읍 냉동로 00 (가상)', memo: '부하전압 46.8V · 배터리 주의' },
+    { id: 'F-05', name: '성서물류', d: 'daegu', units: 18, daysAgo: 5, lat: 35.7941, lng: 128.6140, primary: true, lx: -18, ly: 74, stale: 2, eng: 4, phone: '053-000-0005', addr: '대구 달서구 성서공단로 00 (가상)', memo: '성서공단 대형 창고 · 18대' },
+    { id: 'F-06', name: '경산푸드', d: 'gyeongsan', units: 12, daysAgo: 14, lat: 35.8459, lng: 128.9060, primary: true, lx: -9, ly: 39, stale: 2, eng: 2, phone: '053-000-0006', addr: '경북 경산시 진량읍 공단로 00 (가상)', memo: '식품 냉장 창고 · 월 2회' },
+    { id: 'F-07', name: '영천제지', d: 'yeongcheon', units: 9, daysAgo: 27, lat: 36.0097, lng: 129.0060, primary: true, lx: -84, ly: -94, stale: 2, eng: 1, phone: '054-000-0007', addr: '경북 영천시 공단로 00 (가상)', memo: '부하전압 46.4V · 배터리 주의' },
+    { id: 'F-08', name: '포항스틸', d: 'pohang', units: 12, daysAgo: 26, lat: 36.0528, lng: 129.3260, primary: true, lx: 36, ly: 20, stale: 5, eng: 5, phone: '054-000-0008', addr: '경북 포항시 철강공단로 00 (가상)', memo: '대형 3톤 포함 · 중량물' },
+    { id: 'F-09', name: '안동농산', d: 'andong', units: 5, daysAgo: 41, lat: 36.5700, lng: 128.7740, primary: true, lx: 38, ly: -26, stale: 0, route: 3, eng: 2, phone: '054-000-0009', addr: '경북 안동시 농공단지로 00 (가상)', memo: '2달 주기 점검 미완 · 30일 주기 11일 초과' },
+    { id: 'F-10', name: '다사금속', d: 'daegu', units: 12, daysAgo: 0, lat: 35.9493, lng: 128.5020, stale: 0, eng: 2, phone: '053-000-0010', addr: '대구 달성군 다사읍 문산공단 00 (가상)', memo: '증류수 5L · 부하전압 정상' },
+    { id: 'F-11', name: '성서포장', d: 'daegu', units: 10, daysAgo: 0, lat: 35.8200, lng: 128.7600, stale: 2, phone: '053-000-0011', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
+    { id: 'F-12', name: '달서기계', d: 'daegu', units: 14, daysAgo: 0, lat: 35.7209, lng: 128.6860, stale: 1, eng: 2, phone: '053-000-0012', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
+    { id: 'F-13', name: '월배물류', d: 'daegu', units: 14, daysAgo: 0, lat: 35.8071, lng: 128.3200, stale: 1, eng: 2, phone: '053-000-0013', addr: '대구 달서구 월배로 00 (가상)', memo: '' },
+    { id: 'F-14', name: '죽전금속', d: 'daegu', units: 12, daysAgo: 0, lat: 35.9321, lng: 128.8020, stale: 1, phone: '053-000-0014', addr: '대구 달서구 죽전로 00 (가상)', memo: '' },
+    { id: 'F-15', name: '화원정밀', d: 'daegu', units: 10, daysAgo: 0, lat: 35.7295, lng: 128.4220, stale: 1, phone: '053-000-0015', addr: '대구 달성군 화원읍 00 (가상)', memo: '' },
+    { id: 'F-16', name: '대구신소재', d: 'daegu', units: 12, daysAgo: 19, lat: 35.8890, lng: 128.6900, stale: 1, phone: '053-000-0016', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
+    { id: 'F-17', name: '성주물류', d: 'daegu', units: 12, daysAgo: 24, lat: 35.9493, lng: 128.6100, stale: 0, eng: 1, phone: '053-000-0017', addr: '대구 달서구 성서공단로 00 (가상)', memo: '' },
+    { id: 'F-18', name: '구미산업', d: 'gumi', units: 10, daysAgo: 0, lat: 36.0247, lng: 128.1700, stale: 2, phone: '054-000-0018', addr: '경북 구미시 2공단로 00 (가상)', memo: '' },
+    { id: 'F-19', name: '구미정공', d: 'gumi', units: 8, daysAgo: 0, lat: 36.0894, lng: 128.4400, stale: 2, phone: '054-000-0019', addr: '경북 구미시 1공단로 00 (가상)', memo: '' },
+    { id: 'F-20', name: '금오금속', d: 'gumi', units: 8, daysAgo: 16, lat: 36.1864, lng: 128.1660, stale: 1, phone: '054-000-0020', addr: '경북 구미시 3공단로 00 (가상)', memo: '' },
+    { id: 'F-21', name: '구미전자', d: 'gumi', units: 6, daysAgo: 0, lat: 35.9278, lng: 128.1340, stale: 1, phone: '054-000-0021', addr: '경북 구미시 4공단로 00 (가상)', memo: '' },
+    { id: 'F-22', name: '경산물류', d: 'gyeongsan', units: 8, daysAgo: 29, lat: 35.8200, lng: 129.0300, stale: 0, phone: '053-000-0022', addr: '경북 경산시 진량읍 공단로 00 (가상)', memo: '오늘 남은 4곳 중 1곳 (예정)' },
+    { id: 'F-23', name: '진량산업', d: 'gyeongsan', units: 8, daysAgo: 0, lat: 35.9062, lng: 129.0900, stale: 2, phone: '053-000-0023', addr: '경북 경산시 진량읍 00 (가상)', memo: '' },
+    { id: 'F-24', name: '압량기계', d: 'gyeongsan', units: 6, daysAgo: 0, lat: 35.7015, lng: 128.8100, stale: 1, phone: '053-000-0024', addr: '경북 경산시 압량읍 00 (가상)', memo: '' },
+    { id: 'F-25', name: '경산금속', d: 'gyeongsan', units: 6, daysAgo: 0, lat: 35.8200, lng: 129.1700, stale: 1, phone: '053-000-0025', addr: '경북 경산시 진량읍 00 (가상)', memo: '' },
+    { id: 'F-26', name: '칠곡산업', d: 'waegwan', units: 14, daysAgo: 0, lat: 35.8372, lng: 128.2500, stale: 1, eng: 3, phone: '054-000-0026', addr: '경북 칠곡군 왜관읍 00 (가상)', memo: '' },
+    { id: 'F-27', name: '북삼포장', d: 'waegwan', units: 12, daysAgo: 0, lat: 35.8416, lng: 128.4340, stale: 0, phone: '054-000-0027', addr: '경북 칠곡군 북삼읍 00 (가상)', memo: '' },
+    { id: 'F-28', name: '포항제강', d: 'pohang', units: 7, daysAgo: 0, lat: 36.1907, lng: 129.2740, stale: 2, eng: 7, phone: '054-000-0028', addr: '경북 포항시 철강공단로 00 (가상)', memo: '' },
+    { id: 'F-29', name: '영일금속', d: 'pohang', units: 6, daysAgo: 0, lat: 35.7984, lng: 129.2100, stale: 2, eng: 2, phone: '054-000-0029', addr: '경북 포항시 남구 00 (가상)', memo: '' },
+    { id: 'F-30', name: '포항금속', d: 'pohang', units: 5, daysAgo: 0, lat: 36.2726, lng: 129.2400, stale: 2, phone: '054-000-0030', addr: '경북 포항시 북구 00 (가상)', memo: '' },
+    { id: 'F-31', name: '영천기계', d: 'yeongcheon', units: 9, daysAgo: 7, lat: 35.9924, lng: 129.1500, stale: 1, eng: 2, phone: '054-000-0031', addr: '경북 영천시 공단로 00 (가상)', memo: '' },
+    { id: 'F-32', name: '청통물류', d: 'yeongcheon', units: 8, daysAgo: 0, lat: 35.9924, lng: 128.8700, stale: 1, phone: '054-000-0032', addr: '경북 영천시 청통면 00 (가상)', memo: '' },
+    { id: 'F-33', name: '김천산업', d: 'gimcheon', units: 10, daysAgo: 3, lat: 36.0657, lng: 128.0340, stale: 1, eng: 2, phone: '054-000-0033', addr: '경북 김천시 공단로 00 (가상)', memo: '' },
+    { id: 'F-34', name: '안동산업', d: 'andong', units: 7, daysAgo: 12, lat: 36.6821, lng: 128.6900, stale: 0, eng: 3, phone: '054-000-0034', addr: '경북 안동시 농공단지로 00 (가상)', memo: '' },
+    { id: 'F-35', name: '서울물류', d: 'seoul', units: 16, daysAgo: 6,  lat: 37.5550, lng: 126.9050, primary: true, stale: 2, eng: 2, phone: '02-000-0035', addr: '서울 강서구 공항대로 00 (가상)', memo: '수도권 대형 창고 · 16대' },
+    { id: 'F-36', name: '경기정밀', d: 'seoul', units: 11, daysAgo: 9,  lat: 37.3200, lng: 126.8300, stale: 3, eng: 1, phone: '031-000-0036', addr: '경기 안산시 공단로 00 (가상)', memo: '' },
+    { id: 'F-37', name: '오송바이오', d: 'osong', units: 12, daysAgo: 8,  lat: 36.6200, lng: 127.3300, primary: true, stale: 2, phone: '043-000-0037', addr: '충북 청주시 흥덕구 오송읍 00 (가상)', memo: '오송 공단 · 12대' },
+    { id: 'F-38', name: '청주정밀', d: 'osong', units: 6,  daysAgo: 26, lat: 36.6800, lng: 127.4900, stale: 1, phone: '043-000-0038', addr: '충북 청주시 청원구 00 (가상)', memo: '' },
+    { id: 'F-39', name: '부산항물류', d: 'busan', units: 16, daysAgo: 12, lat: 35.1600, lng: 129.0500, primary: true, stale: 4, eng: 4, phone: '051-000-0039', addr: '부산 사하구 감천항로 00 (가상)', memo: '항만 창고 · 16대' },
+    { id: 'F-40', name: '사상기계', d: 'busan', units: 8,  daysAgo: 0,  lat: 35.2000, lng: 129.0000, stale: 1, eng: 2, phone: '051-000-0040', addr: '부산 사상구 공단로 00 (가상)', memo: '오늘 방문 완료' },
+    { id: 'F-41', name: '함안산업', d: 'haman', units: 9,  daysAgo: 35, lat: 35.2900, lng: 128.5000, primary: true, eng: 3, phone: '055-000-0041', addr: '경남 함안군 칠원읍 00 (가상)', memo: '30일 주기 5일 초과' },
+    { id: 'F-42', name: '창원물류', d: 'haman', units: 12, daysAgo: 22, lat: 35.2300, lng: 128.6800, stale: 1, eng: 2, phone: '055-000-0042', addr: '경남 창원시 성산구 00 (가상)', memo: '' },
+    { id: 'F-43', name: '거제조선', d: 'geoje', units: 10, daysAgo: 21, lat: 34.8800, lng: 128.6200, primary: true, stale: 2, eng: 5, phone: '055-000-0043', addr: '경남 거제시 사등면 00 (가상)', memo: '조선 기자재 창고 · 10대' },
+    { id: 'F-44', name: '산청농산', d: 'sancheong', units: 8, daysAgo: 48, lat: 35.4100, lng: 127.8700, primary: true, eng: 8, phone: '055-000-0044', addr: '경남 산청군 금서면 00 (가상)', memo: '30일 주기 18일 초과 · 오늘 1순위' },
+    { id: 'F-45', name: '진주기계', d: 'sancheong', units: 12, daysAgo: 14, lat: 35.1800, lng: 128.1000, stale: 2, eng: 4, phone: '055-000-0045', addr: '경남 진주시 상평공단로 00 (가상)', memo: '' }
   ];
-  /* 오늘 방문 계획(22곳) = 오늘 완료 18곳(F-10~F-15, F-18, F-19, F-21, F-23~F-30, F-32) + 남은 4곳(F-03, F-04, F-09, F-22) */
+  /* 오늘 방문 계획(23곳) = 오늘 완료 19곳 + 남은 4곳(F-03, F-04, F-09, F-22) */
   var PLAN_REMAIN = { 'F-03': 1, 'F-04': 1, 'F-09': 1, 'F-22': 1 };
 
   /* 사이트 최저 부하전압 지정 (배터리 주의 2건: F-04 46.8V · F-07 46.4V) */
   var MIN_LOAD_OVERRIDE = { 'F-04': 46.8, 'F-07': 46.4, 'F-10': 48.2 };
-  /* 2달 주기 점검 대기 14대 배정: [사이트id, 호기idx, 잔여일] (음수=기한 초과) */
+  /* 2달 주기 점검 대기 14대 배정: [전동 호기idx, 잔여일] (음수=기한 초과) */
   var PENDING = {
     'F-02': { 1: 2, 4: 6, 7: -3 },
     'F-04': { 0: 0 },
@@ -103,10 +158,14 @@
     'F-05': { 2: 3, 6: 10 },
     'F-06': { 1: 11 },
     'F-07': { 0: 7 },
-    'F-08': { 3: 12, 8: -1 },
+    'F-08': { 3: 12, 6: -1 },
     'F-01': { 0: 13 },
     'F-10': { 0: 14 }
   };
+  /* 대구·경북 확대 모드: 카드가 멀리 떨어진 대표 핀 리더선 */
+  var DG_LEADERS = { 'F-02': true, 'F-03': true };
+  /* 엔진 정기검사 만료일 오버라이드 (오늘 기준 일수, 음수=초과). 나머지는 31~250일 뒤로 분산 */
+  var INSPECT_OVERRIDE = { 'F-08': { 0: -9 }, 'F-41': { 0: 14 }, 'F-35': { 0: 22 }, 'F-05': { 2: 28 } };
 
   /* ─────────────── DOM ─────────────── */
   function $(id) { return document.getElementById(id); }
@@ -175,114 +234,159 @@
   function matchDistrict(text) {
     var t = String(text || '');
     var rules = [
-      ['daegu', ['성서', '달서', '달성', '다사', '대구']],
-      ['gumi', ['구미']],
-      ['gyeongsan', ['경산', '진량']],
-      ['waegwan', ['왜관', '칠곡']],
-      ['pohang', ['포항']],
-      ['yeongcheon', ['영천']],
-      ['gimcheon', ['김천']],
-      ['andong', ['안동']]
+      ['seoul',     ['서울', '경기', '인천', '수원', '성남', '안산', '시흥', '화성', '평택', '용인', '부천', '김포', '광명', '안양', '의왕', '군포', '하남', '파주', '고양', 'seoul', 'gyeonggi', 'incheon']],
+      ['osong',     ['오송', '청주', '충북', '충청북', '충남', '충청남', '세종', '대전', '천안', '아산', '진천', '음성', 'daejeon', 'sejong', 'chungcheong', 'chungbuk', 'chungnam']],
+      ['busan',     ['부산', 'busan']],
+      ['haman',     ['함안', '창원', '김해', '마산', '양산', 'haman', 'changwon']],
+      ['geoje',     ['거제', '통영', 'geoje', 'tongyeong']],
+      ['sancheong', ['산청', '진주', '합천', 'sancheong', 'jinju']],
+      ['pohang',    ['포항', '경주', 'pohang', 'gyeongju']],
+      ['gyeongsan', ['경산', '진량', 'gyeongsan']],
+      ['waegwan',   ['왜관', '칠곡', 'waegwan']],
+      ['gumi',      ['구미', 'gumi']],
+      ['yeongcheon',['영천', 'yeongcheon']],
+      ['gimcheon',  ['김천', 'gimcheon']],
+      ['andong',    ['안동', 'andong']],
+      ['daegu',     ['성서', '달서', '달성', '다사', '대구', 'daegu']],
+      ['ulsan',     ['울산', 'ulsan']],
+      ['gwangju',   ['광주', '전남', '목포', '여수', '순천', 'gwangju', 'jeonnam']],
+      ['jeonju',    ['전주', '전북', '익산', '군산', 'jeonju', 'jeonbuk']],
+      ['gangwon',   ['강원', '춘천', '원주', '강릉', 'gangwon']],
+      ['jeju',      ['제주', '서귀포', 'jeju']]
     ];
     for (var i = 0; i < rules.length; i++) {
       for (var j = 0; j < rules[i][1].length; j++) if (t.indexOf(rules[i][1][j]) >= 0) return rules[i][0];
     }
     return null;
   }
+  /* 위·경도 → 지도 좌표 (전국·대구경북 공용 단일 투영) */
   function projectLatLng(lat, lng) {
-    // 스타일화된 지도(대구 ~330,600 · 안동 ~432,252 · 포항 ~708,492)에 맞춘 근사 선형 투영
-    var x = 95 + (lng - 128.1) * 500;
-    var y = 600 + (35.82 - lat) * 464;
-    return { x: Math.round(Math.max(34, Math.min(790, x))), y: Math.round(Math.max(84, Math.min(736, y))) };
+    var x = (Number(lng) - GEO.lon0) * GEO.kx;
+    var y = (GEO.lat0 - Number(lat)) * GEO.ky;
+    return { x: Math.round(Math.max(110, Math.min(560, x)) * 100) / 100, y: Math.round(Math.max(18, Math.min(584, y)) * 100) / 100 };
   }
-  function jitterPos(dKey, seedText) {
-    var d = DIST_BY_KEY[dKey] || { ax: 400, ay: 420 };
-    var h = hashStr(seedText);
-    var dx = ((h % 97) - 48) * 1.15;
-    var dy = (((h >> 8) % 97) - 48) * 0.9;
-    return { x: Math.round(d.ax + dx), y: Math.round(d.ay + dy) };
-  }
-  /* 업로드·연동 데이터: 같은 구역에 여러 곳이면 겹치지 않게 슬롯 오프셋으로 배치 */
-  var SLOT_OFFSETS = [[0, 0], [108, -52], [108, 52], [-108, -52], [-108, 52], [0, -98], [0, 98], [178, 0], [-178, 0], [178, -92], [178, 92], [-178, -92], [-178, 92], [0, -152], [0, 152], [255, -46], [255, 46], [-255, -46], [-255, 46]];
+  /* 업로드·연동 데이터: 같은 구역에 여러 곳이면 겹치지 않게 슬롯 오프셋으로 배치 (v1.2 좌표 단위) */
+  var SLOT_OFFSETS = [[0, 0], [17, -8], [17, 8], [-17, -8], [-17, 8], [0, -15], [0, 15], [28, 0], [-28, 0], [28, -15], [28, 15], [-28, -15], [-28, 15], [0, -24], [34, -30], [34, 30], [-34, -30], [-34, 30], [44, 0], [-44, 0], [44, -16], [-44, -16], [44, 16], [-44, 16]];
   function placeInDistrict(dKey, idx, seedText) {
-    var d = DIST_BY_KEY[dKey] || { ax: 400, ay: 420 };
+    var d = DIST_BY_KEY[dKey];
+    var ax, ay;
+    if (d) { var p = projectLatLng(d.lat, d.lng); ax = p.x; ay = p.y; }
+    else { var po = projectLatLng(36.35, 127.38); ax = po.x; ay = po.y; }   // 미분류 기본 앵커(대전 부근)
     var off = SLOT_OFFSETS[idx % SLOT_OFFSETS.length];
     var ring = Math.floor(idx / SLOT_OFFSETS.length);
     var h = hashStr(seedText);
-    var jx = (h % 15) - 7, jy = ((h >> 7) % 15) - 7;
-    var x = d.ax + off[0] + ring * 42 + jx;
-    var y = d.ay + off[1] + ring * 30 + jy;
-    return { x: Math.round(Math.max(40, Math.min(780, x))), y: Math.round(Math.max(96, Math.min(720, y))) };
+    var jx = ((h % 25) - 12) * 0.1, jy = (((h >> 7) % 25) - 12) * 0.1;
+    var x = ax + off[0] + ring * 6 + jx;
+    var y = ay + off[1] + ring * 4 + jy;
+    return { x: Math.round(Math.max(120, Math.min(556, x)) * 10) / 10, y: Math.round(Math.max(24, Math.min(580, y)) * 10) / 10 };
   }
   function isUUID(s) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || '')); }
 
   /* ─────────────── 시드 생성 ─────────────── */
+  var _plateSeq = 0;
+  function pwrOf(u) { return u.power === 'eng' ? 'eng' : 'ev'; }
+  function plateFor(def, j) {
+    _plateSeq++;
+    var pre = PLATE_PREFIX[def.d] || '경북';
+    var ch = ['가', '나', '다', '라'][j % 4];
+    return pre + '04' + ch + ('000' + _plateSeq).slice(-4);
+  }
+  function mkEngUnit(def, si, j, today, evN, gDays) {
+    var mi = (si + j * 3 + 1) % ENGINE_MODELS.length;
+    var insDue, insDate;
+    if (def.inspDate && j === 0) insDate = def.inspDate;
+    else if (def.inspDate) insDate = addDays(def.inspDate, 14 * j);
+    else {
+      if (def.inspDueList && def.inspDueList[j] != null) insDue = def.inspDueList[j];
+      else if (INSPECT_OVERRIDE[def.id] && INSPECT_OVERRIDE[def.id][j] != null) insDue = INSPECT_OVERRIDE[def.id][j];
+      else insDue = 31 + ((si * 17 + j * 41) % 220);
+      insDate = addDays(today, insDue);
+    }
+    var hr = def.hourBase != null ? (def.hourBase + j * 340) : (420 + ((si * 137 + j * 311) % 2600));
+    var code = def.id + '-' + pad2(evN + j + 1);
+    return {
+      id: code, code: code, model: ENGINE_MODELS[mi], qr: 'forkcare://' + code,
+      power: 'eng', fuel: def.fuel || ENGINE_FUELS[mi],
+      loadV: null, loadCheckedAt: null, hourMeter: hr,
+      plateNo: (def.plateNo && j === 0) ? def.plateNo : plateFor(def, j),
+      inspectDate: insDate,
+      lastVisit: addDays(today, -gDays), lastVisitDays: gDays
+    };
+  }
   function makeUnitsAndVisits(def, si, today, nowMs) {
     var minLoad = MIN_LOAD_OVERRIDE[def.id] != null ? MIN_LOAD_OVERRIDE[def.id] : round1(47.9 + (si % 8) * 0.1);
     var units = [];
+    var total = def.units;
+    var engN = def.eng != null ? Math.min(total, def.eng) : 0;
+    var evN = total - engN;
     var staleLeft = def.stale || 0;
-    var i;
-    for (i = 0; i < def.units; i++) {
+    var i, j;
+    for (i = 0; i < evN; i++) {
       var uDays = def.daysAgo;
-      if (def.daysAgo <= CYCLE_DAYS && staleLeft > 0) {
-        uDays = 33 + ((si * 7 + i * 13) % 26);
-        staleLeft--;
-      }
+      if (def.daysAgo <= CYCLE_DAYS && staleLeft > 0) { uDays = 33 + ((si * 7 + i * 13) % 26); staleLeft--; }
       var loadV = round1(minLoad + (i % 5) * 0.2);
       if (def.id === 'F-04' || def.id === 'F-07') loadV = i === 0 ? minLoad : round1(47.2 + ((si * 3 + i) % 12) * 0.15);
       units.push({
-        id: def.id + '-' + pad2(i + 1),
-        code: def.id + '-' + pad2(i + 1),
-        model: MODELS[(si * 3 + i) % MODELS.length],
-        qr: 'forkcare://' + def.id + '-' + pad2(i + 1),
-        loadV: loadV,
-        loadCheckedAt: null,
-        lastVisit: addDays(today, -uDays),
-        lastVisitDays: uDays
+        id: def.id + '-' + pad2(i + 1), code: def.id + '-' + pad2(i + 1),
+        model: def.evModel || MODELS[(si * 3 + i) % MODELS.length], qr: 'forkcare://' + def.id + '-' + pad2(i + 1),
+        power: 'ev', fuel: null,
+        loadV: loadV, loadCheckedAt: null, hourMeter: null, plateNo: null, inspectDate: null,
+        lastVisit: addDays(today, -uDays), lastVisitDays: uDays
       });
     }
-    // 2달 주기 부하전압 점검 일정 배정
+    for (j = 0; j < engN; j++) {
+      var gDays = def.daysAgo;
+      if (def.daysAgo <= CYCLE_DAYS && staleLeft > 0) { gDays = 33 + ((si * 5 + j * 17) % 26); staleLeft--; }
+      units.push(mkEngUnit(def, si, j, today, evN, gDays));
+    }
+    // 2달 주기 부하전압 점검 일정 (전동만)
     var pend = PENDING[def.id];
+    var evIdx = 0;
     for (i = 0; i < units.length; i++) {
-      if (pend && pend[i] != null) {
-        units[i].loadCheckedAt = addDays(today, -(LOAD_CYCLE - pend[i]));
-      } else {
-        var dueIn = 17 + ((si * 7 + i * 3) % 40);
-        units[i].loadCheckedAt = addDays(today, -(LOAD_CYCLE - dueIn));
-      }
+      var uu = units[i];
+      if (pwrOf(uu) !== 'ev') continue;
+      if (pend && pend[evIdx] != null) uu.loadCheckedAt = addDays(today, -(LOAD_CYCLE - pend[evIdx]));
+      else { var dueIn = 17 + ((si * 7 + evIdx * 3) % 40); uu.loadCheckedAt = addDays(today, -(LOAD_CYCLE - dueIn)); }
+      evIdx++;
     }
     // 방문 이력 (최근 5회, 약 30일 간격)
     var visits = [];
     var doneIdx = TODAY_DONE_INDEX ? TODAY_DONE_INDEX[def.id] : null;
     var latestMs;
-    if (def.daysAgo === 0) {
-      latestMs = doneIdx != null ? todayVisitTime(doneIdx) : nowMs - 3600 * 1000;
-    } else {
-      latestMs = parseISO(addDays(today, -def.daysAgo) + 'T' + pad2(9 + (si % 8)) + ':' + pad2((si * 7) % 60));
-    }
+    if (def.daysAgo === 0) latestMs = doneIdx != null ? todayVisitTime(doneIdx) : nowMs - 3600 * 1000;
+    else latestMs = parseISO(addDays(today, -def.daysAgo) + 'T' + pad2(9 + (si % 8)) + ':' + pad2((si * 7) % 60));
     var gap = 28 + (si % 5);
+    var engHours = 0;
+    for (i = 0; i < units.length; i++) if (pwrOf(units[i]) === 'eng' && units[i].hourMeter > engHours) engHours = units[i].hourMeter;
+    var engineOnly = evN === 0 && engN > 0;
     for (var k = 0; k < 5; k++) {
       var atMs = latestMs - k * gap * DAY_MS;
       var water;
-      if (k === 0 && def.daysAgo === 0 && doneIdx != null) water = TODAY_WATERS[doneIdx % TODAY_WATERS.length];
+      if (engineOnly) water = 0;
+      else if (k === 0 && def.daysAgo === 0 && doneIdx != null) water = TODAY_WATERS[doneIdx % TODAY_WATERS.length];
       else water = WATERS[(si * 3 + k + 1) % WATERS.length];
-      var base = round1(48.3 + ((si + k) % 4) * 0.15);
+      var base = engineOnly ? null : round1(48.3 + ((si + k) % 4) * 0.15);
       var load;
-      if (k === 0) load = minLoad;
+      if (engineOnly) load = null;
+      else if (k === 0) load = minLoad;
       else load = round1(47.9 + ((si + k * 2) % 8) * 0.1);
-      visits.push({
-        id: 'v-' + def.id + '-' + k,
-        siteId: def.id,
-        at: isoKST(atMs),
-        water: water,
-        work: (k === 0 && si % 3 === 0) ? ['정기점검', '증류수 보충'] : ['증류수 보충'],
-        base: base,
-        load: load,
-        tire: ((si + k) % 7 === 0) ? '주의' : '양호',
-        grease: GREASE_SETS[(si + k) % GREASE_SETS.length].slice(),
-        by: STAFF,
-        seed: true
-      });
+      var v = {
+        id: 'v-' + def.id + '-' + k, siteId: def.id, at: isoKST(atMs),
+        water: water, work: engineOnly ? ['엔진 정기점검'] : ((k === 0 && si % 3 === 0) ? ['정기점검', '증류수 보충'] : ['증류수 보충']),
+        base: base, load: load, tire: ((si + k) % 7 === 0) ? '주의' : '양호',
+        grease: GREASE_SETS[(si + k) % GREASE_SETS.length].slice(), by: STAFF, seed: true
+      };
+      if (engN > 0) {
+        v.eng = {
+          units: engN,
+          oil: (si + k) % 3 === 0 ? '교환' : '점검',
+          filter: (si + k) % 2 === 0 ? '교환' : '청소',
+          coolant: (si + k) % 4 === 0 ? '보충' : '정상',
+          air: (si + k) % 3 === 1 ? '교환' : '청소',
+          hours: Math.max(0, engHours - k * 42)
+        };
+      }
+      visits.push(v);
     }
     return { units: units, visits: visits };
   }
@@ -299,15 +403,16 @@
     var todayStart = d.getTime() - KST_OFF;  // KST 자정(ms)
     var startMs = Math.max(todayStart + 5 * 60000, now - 4 * 3600 * 1000);
     var endMs = now - 40000;
-    if (endMs - startMs < 18 * 60000) { startMs = todayStart + 5 * 60000; endMs = Math.max(now, startMs + 18 * 60000); }
+    if (endMs - startMs < 19 * 60000) { startMs = todayStart + 5 * 60000; endMs = Math.max(now, startMs + 19 * 60000); }
     var arr = [];
-    for (var i = 0; i < 18; i++) arr.push(Math.round(startMs + (endMs - startMs) * (i + 1) / 18));
+    for (var i = 0; i < 19; i++) arr.push(Math.round(startMs + (endMs - startMs) * (i + 1) / 19));
     return arr;
   }
 
   var TODAY_DONE_INDEX = null;
   function buildSeedState() {
     _doneTimes = computeDoneTimes();
+    _plateSeq = 0;
     TODAY_DONE_INDEX = {};
     var di = 0;
     SEED_DEFS.forEach(function (d) { if (d.daysAgo === 0) TODAY_DONE_INDEX[d.id] = di++; });
@@ -316,10 +421,12 @@
     var sites = [], visits = [];
     SEED_DEFS.forEach(function (def, si) {
       var uv = makeUnitsAndVisits(def, si, today, now);
+      var pos = projectLatLng(def.lat, def.lng);
       var site = {
         id: def.id, name: def.name,
         district: def.d, districtName: distName(def.d),
-        x: def.x, y: def.y,
+        lat: def.lat, lng: def.lng,
+        x: pos.x, y: pos.y,
         unitCount: def.units,
         primary: !!def.primary, lx: def.lx != null ? def.lx : null, ly: def.ly != null ? def.ly : 38,
         route: def.route || 0,
@@ -330,7 +437,7 @@
       sites.push(site);
       Array.prototype.push.apply(visits, uv.visits);
     });
-    return { version: 1, mode: 'demo', updatedAt: now, sites: sites, visits: visits };
+    return { version: 2, mode: 'demo', updatedAt: now, sites: sites, visits: visits };
   }
 
   /* ─────────────── 상태 저장/로드 ─────────────── */
@@ -339,7 +446,7 @@
       var raw = localStorage.getItem(LS_TV);
       if (!raw) return null;
       var s = JSON.parse(raw);
-      if (s && s.version === 1 && Array.isArray(s.sites) && Array.isArray(s.visits) && s.sites.length) return s;
+      if (s && s.version === 2 && Array.isArray(s.sites) && Array.isArray(s.visits) && s.sites.length) return s;
     } catch (e) {}
     return null;
   }
@@ -360,11 +467,34 @@
   function saveCfg() {
     try { localStorage.setItem(LS_CFG, JSON.stringify(cfg)); } catch (e) {}
   }
+  var LS_UI = 'forkcare.tv.ui.v2';
+  function loadUi() {
+    try {
+      var raw = localStorage.getItem(LS_UI);
+      if (raw) {
+        var o = JSON.parse(raw);
+        return { mapMode: o.mapMode === 'dg' ? 'dg' : 'nation', powerFilter: (o.powerFilter === 'ev' || o.powerFilter === 'eng') ? o.powerFilter : 'all' };
+      }
+    } catch (e) {}
+    return { mapMode: 'nation', powerFilter: 'all' };
+  }
+  function saveUi() {
+    try { localStorage.setItem(LS_UI, JSON.stringify({ mapMode: ui.mapMode, powerFilter: ui.powerFilter })); } catch (e) {}
+  }
 
   /* ─────────────── 계산(파생) ─────────────── */
+  function clsOfDays(d) { return d <= 20 ? 'g' : d <= 29 ? 'b' : d <= 44 ? 'a' : 'r'; }
+  function unitDaysAgo(u, today) { return u.lastVisit ? Math.max(0, diffDays(u.lastVisit, today)) : CYCLE_DAYS; }
+  function inspStatus(inspectDate, today) {
+    if (!inspectDate) return null;
+    var due = diffDays(today, String(inspectDate).slice(0, 10));   // 양수 = 남은 일, 음수 = 초과
+    return { due: due, cls: due < 0 ? 'over' : due <= 30 ? 'soon' : 'ok', label: due < 0 ? 'D+' + Math.abs(due) : 'D-' + due };
+  }
+
   function compute() {
     var now = Date.now();
     var today = kstDate(now);
+    var f = ui.powerFilter || 'all';
     var visitsBySite = {};
     var i, j;
     for (i = 0; i < state.visits.length; i++) {
@@ -375,10 +505,13 @@
     var siteInfos = [];
     var byId = {};
     var districtAgg = {};
-    var totalUnits = 0, onTimeUnits = 0;
+    var totalUnits = 0, evUnitsTotal = 0, engUnitsTotal = 0;
+    var viewUnits = 0, viewOnTime = 0, viewSites = 0;
     var overdueList = [];
     var batteryList = [];
     var loadCheck = { over: 0, week: 0, later: 0, total: 0, weekSites: [] };
+    var inspAlerts = [];
+    var inspOverCount = 0, inspSoonCount = 0, engTotalCount = 0;
     var todayDone = 0, todayPlanned = 0, todayWater = 0, todayVisits = 0;
     var weekDone = 0;
 
@@ -389,17 +522,24 @@
       var lastMs = sv.length ? parseISO(sv[0].at) : (s.lastVisitDate ? parseISO(s.lastVisitDate + 'T09:00') : NaN);
       var daysAgo = isFinite(lastMs) ? Math.max(0, diffDays(kstDate(lastMs), today)) : CYCLE_DAYS;
       var over = daysAgo - CYCLE_DAYS;
-      var cls = daysAgo <= 20 ? 'g' : daysAgo <= 29 ? 'b' : daysAgo <= 44 ? 'a' : 'r';
+      var cls = clsOfDays(daysAgo);
       var units = s.units || [];
-      var warnUnits = 0, minLoad = null, pendingCount = 0, overCheck = 0, weekCheck = 0;
-      for (j = 0; j < units.length; j++) {
-        var u = units[j];
-        if (u.loadV != null) {
-          if (u.loadV < 47) { warnUnits++; batteryList.push({ site: s, unit: u, loadV: u.loadV }); }
-          if (minLoad == null || u.loadV < minLoad) minLoad = u.loadV;
+      var evUs = [], engUs = [];
+      for (j = 0; j < units.length; j++) (pwrOf(units[j]) === 'eng' ? engUs : evUs).push(units[j]);
+      var evN = evUs.length, engN = engUs.length;
+
+      // 전동 : 부하전압 · 2달 주기 점검
+      var evWarn = 0, evMinLoad = null, evDays = null, pendingCount = 0, overCheck = 0, weekCheck = 0;
+      for (j = 0; j < evN; j++) {
+        var eu = evUs[j];
+        if (eu.loadV != null) {
+          if (eu.loadV < 47) { evWarn++; batteryList.push({ site: s, unit: eu, loadV: eu.loadV }); }
+          if (evMinLoad == null || eu.loadV < evMinLoad) evMinLoad = eu.loadV;
         }
-        var due = u.loadCheckedAt ? LOAD_CYCLE - diffDays(u.loadCheckedAt, today) : 999;
-        u._due = due;
+        var ed = unitDaysAgo(eu, today);
+        if (evDays == null || ed < evDays) evDays = ed;
+        var due = eu.loadCheckedAt ? LOAD_CYCLE - diffDays(eu.loadCheckedAt, today) : 999;
+        eu._due = due;
         if (due <= 14) {
           pendingCount++;
           if (due < 0) { overCheck++; loadCheck.over++; }
@@ -409,59 +549,94 @@
       }
       if (pendingCount > 0 && weekCheck > 0 && loadCheck.weekSites.indexOf(s) < 0) loadCheck.weekSites.push(s);
       loadCheck.total += pendingCount;
+
+      // 엔진 : 가동시간 · 정기검사
+      var engDays = null, engMinDue = null, engOver = 0, engSoon = 0, engMaxHr = null;
+      var inspOverUnits = [], inspSoonUnits = [];
+      for (j = 0; j < engN; j++) {
+        var gu = engUs[j];
+        var gd = unitDaysAgo(gu, today);
+        if (engDays == null || gd < engDays) engDays = gd;
+        if (gu.hourMeter != null && (engMaxHr == null || gu.hourMeter > engMaxHr)) engMaxHr = gu.hourMeter;
+        var st = inspStatus(gu.inspectDate, today);
+        gu._insp = st;
+        if (st) {
+          if (st.due < 0) { engOver++; inspOverUnits.push(gu); inspOverCount++; }
+          else if (st.due <= 30) { engSoon++; inspSoonUnits.push(gu); inspSoonCount++; }
+          if (st.due <= 30) {
+            if (engMinDue == null || st.due < engMinDue) engMinDue = st.due;
+            inspAlerts.push({ site: s, unit: gu, due: st.due, cls: st.cls });
+          }
+        }
+      }
+      engTotalCount += engN;
+
+      // 필터(전체/전동/엔진) 적용 단위
+      var vUnits = f === 'all' ? units : (f === 'eng' ? engUs : evUs);
+      var hasView = vUnits.length > 0;
+      if (hasView) { viewSites++; viewUnits += vUnits.length; }
+
       var planned = s.planToday === true || (s.planToday == null && (daysAgo === 0 || daysAgo >= CYCLE_DAYS - 1));
       var doneToday = daysAgo === 0;
       if (planned) { todayPlanned++; if (doneToday) todayDone++; }
       if (daysAgo <= 7) weekDone++;
       totalUnits += units.length;
+      evUnitsTotal += evN; engUnitsTotal += engN;
 
-      // 구역 집계 (단위별 마지막 방문 경과일 기준)
       var agg = districtAgg[s.district] || (districtAgg[s.district] = { key: s.district, name: s.districtName, units: 0, onTime: 0, sites: 0 });
-      agg.units += units.length;
-      agg.sites++;
-      for (j = 0; j < units.length; j++) {
-        var ud = units[j].lastVisit ? diffDays(units[j].lastVisit, today) : daysAgo;
-        if (ud <= CYCLE_DAYS) { agg.onTime++; onTimeUnits++; }
+      if (hasView) {
+        agg.sites++;
+        agg.units += vUnits.length;
+        for (j = 0; j < vUnits.length; j++) {
+          if (unitDaysAgo(vUnits[j], today) <= CYCLE_DAYS) { agg.onTime++; viewOnTime++; }
+        }
       }
 
+      var evD = evDays == null ? daysAgo : evDays;
+      var engD = engDays == null ? daysAgo : engDays;
       var info = {
         site: s, visits: sv, lastMs: isFinite(lastMs) ? lastMs : null,
         daysAgo: daysAgo, over: over, cls: cls,
         doneToday: doneToday, planned: planned,
-        warnUnits: warnUnits, minLoad: minLoad,
+        warnUnits: evWarn, minLoad: evMinLoad,
         pendingCount: pendingCount, overCheck: overCheck, weekCheck: weekCheck,
-        priority: over >= 15 ? 'P1' : over >= 1 ? 'P2' : null
+        priority: over >= 15 ? 'P1' : over >= 1 ? 'P2' : null,
+        evN: evN, engN: engN,
+        evDays: evD, evCls: clsOfDays(evD), evOver: evD - CYCLE_DAYS, evWarn: evWarn, evMinLoad: evMinLoad,
+        engDays: engD, engCls: clsOfDays(engD), engOver: engD - CYCLE_DAYS,
+        engMaxHr: engMaxHr, inspOver: engOver, inspSoon: engSoon, inspMinDue: engMinDue,
+        inspOverUnits: inspOverUnits, inspSoonUnits: inspSoonUnits
       };
+      if (f === 'ev' && evN > 0) { info.vDays = info.evDays; info.vCls = info.evCls; info.vOver = info.evOver; info.vUnitN = evN; info.vWarn = evWarn; info.vMinLoad = evMinLoad; }
+      else if (f === 'eng' && engN > 0) { info.vDays = info.engDays; info.vCls = info.engCls; info.vOver = info.engOver; info.vUnitN = engN; info.vWarn = 0; info.vMinLoad = null; }
+      else if (f === 'all') { info.vDays = daysAgo; info.vCls = cls; info.vOver = over; info.vUnitN = evN + engN; info.vWarn = evWarn; info.vMinLoad = evMinLoad; }
+      else { info.vDays = null; info.vCls = null; info.vOver = null; info.vUnitN = 0; info.vWarn = 0; info.vMinLoad = null; }
+
       siteInfos.push(info);
       byId[s.id] = info;
       if (over >= 1) overdueList.push(info);
     }
     overdueList.sort(function (a, b) { return b.over - a.over || b.daysAgo - a.daysAgo; });
+    inspAlerts.sort(function (a, b) { return a.due - b.due; });
+    batteryList.sort(function (a, b) { return a.loadV - b.loadV; });
 
     var todayDate = today;
     for (i = 0; i < allVisits.length; i++) {
-      var av = allVisits[i];
-      var ad = kstDate(parseISO(av.at));
-      if (ad === todayDate) {
-        todayVisits++;
-        todayWater += Number(av.water) || 0;
-      }
+      var ad = kstDate(parseISO(allVisits[i].at));
+      if (ad === todayDate) { todayVisits++; todayWater += Number(allVisits[i].water) || 0; }
     }
-    batteryList.sort(function (a, b) { return a.loadV - b.loadV; });
 
-    // 구역 목록 (8개 구역 고정 순서 + 업로드 시 추가 구역)
+    // 권역별 집계 (필터 적용 단위 기준)
     var distStats = [];
-    DISTRICTS.forEach(function (d) {
-      var a = districtAgg[d.key];
-      if (!a || !a.units) return;
-      distStats.push({ key: d.key, name: d.name, units: a.units, pct: Math.round(a.onTime / a.units * 100) });
+    REGION_GROUPS.forEach(function (g) {
+      var gu = 0, gon = 0, gs = 0;
+      g.keys.forEach(function (k) {
+        var a = districtAgg[k];
+        if (a) { gu += a.units; gon += a.onTime; gs += a.sites; }
+      });
+      if (gu > 0) distStats.push({ key: g.key, name: g.name, units: gu, sites: gs, onTime: gon, pct: Math.round(gon / gu * 100) });
     });
-    Object.keys(districtAgg).forEach(function (k) {
-      if (DIST_BY_KEY[k]) return;
-      var a = districtAgg[k];
-      distStats.push({ key: k, name: k === 'other' ? '기타 지역' : a.name, units: a.units, pct: Math.round(a.onTime / a.units * 100) });
-    });
-    var overallPct = totalUnits ? Math.round(onTimeUnits / totalUnits * 1000) / 10 : 0;
+    var overallPct = viewUnits ? Math.round(viewOnTime / viewUnits * 1000) / 10 : 0;
 
     // 월 누적
     var monthPrefix = today.slice(0, 7);
@@ -490,14 +665,17 @@
       now: now, today: today,
       siteInfos: siteInfos, byId: byId,
       totalSites: state.sites.length, totalUnits: totalUnits,
+      evUnits: evUnitsTotal, engUnits: engUnitsTotal,
+      viewUnits: viewUnits, viewSites: viewSites, overallPct: overallPct,
       todayPlanned: todayPlanned, todayDone: todayDone,
       todayPct: todayPlanned ? Math.round(todayDone / todayPlanned * 1000) / 10 : 0,
       todayWater: todayWater, todayBottles: Math.round(todayWater / 5), todayVisits: todayVisits,
       overdue: { list: overdueList, count: overdueList.length, p1: p1, p2: p2 },
+      insp: { list: inspAlerts, count: inspAlerts.length, over: inspOverCount, soon: inspSoonCount, engTotal: engTotalCount },
       battery: { list: batteryList, count: batteryList.length },
       loadCheck: loadCheck,
       week: { done: weekDone, total: state.sites.length, pct: state.sites.length ? Math.round(weekDone / state.sites.length * 1000) / 10 : 0 },
-      districtStats: distStats, overallPct: overallPct,
+      regionStats: distStats, districtStats: distStats,
       month: { visits: monthVisits, water: monthWater, bottles: Math.round(monthWater / 5), avgGap: avgGap, checkRate: checkRate },
       allVisits: allVisits
     };
@@ -535,7 +713,9 @@
   /* ─────────────── 렌더 : 헤더 칩 ─────────────── */
   function renderChips(D) {
     el.chipUnitsB.textContent = D.totalUnits;
-    el.chipUnitsE.textContent = D.totalSites + '개 업체 · ' + D.districtStats.length + '개 구역';
+    el.chipUnitsE.textContent = '전동 ' + D.evUnits + ' · 엔진 ' + D.engUnits;
+    if (el.chipEvBar) el.chipEvBar.style.width = (D.totalUnits ? D.evUnits / D.totalUnits * 100 : 0).toFixed(1) + '%';
+    if (el.chipEngBar) el.chipEngBar.style.width = (D.totalUnits ? D.engUnits / D.totalUnits * 100 : 0).toFixed(1) + '%';
     el.chipTodayB.textContent = D.todayDone + '/' + D.todayPlanned;
     el.chipTodayE.textContent = '완료율 ' + D.todayPct.toFixed(1) + '%';
     el.chipOverdueB.textContent = D.overdue.count;
@@ -549,87 +729,277 @@
     batChip.className = 'chip ' + (D.battery.count === 0 ? 'g' : 'a');
   }
 
-  /* ─────────────── 렌더 : 지도 핀/경로 ─────────────── */
+  /* ─────────────── 렌더 : 지도 (전국 ↔ 대구·경북) ─────────────── */
   var COLOR = { g: '#22C55E', b: '#3B82F6', a: '#F59E0B', r: '#EF4444' };
   var GRAD = { g: 'url(#gGreen)', b: 'url(#gBlue)', a: 'url(#gAmber)', r: 'url(#gRed)' };
   var META_COL = { g: '#86EFAC', b: '#93C5FD', a: '#FCD34D', r: '#FCA5A5' };
   var STATUS_TXT = { g: '정상', b: '예정', a: '주의', r: '초과' };
+  var CLS_RANK = { g: 0, b: 1, a: 2, r: 3 };
+  var curVB = MAP_VIEWS.nation.vb.slice();
+  var vbAnim = null;
 
-  function isLabeled(s) {
-    if (s.primary) return true;
-    return state.sites.length <= 14 && state.mode !== 'demo';
+  function r2(n) { return Math.round(n * 100) / 100; }
+
+  function tweenVB(target, animate) {
+    if (vbAnim) { cancelAnimationFrame(vbAnim); vbAnim = null; }
+    var from = curVB.slice();
+    if (!animate) {
+      curVB = target.slice();
+      el.mapSvg.setAttribute('viewBox', curVB.join(' '));
+      return;
+    }
+    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    var dur = 540;
+    function step(now) {
+      var p = Math.min(1, (now - t0) / dur);
+      var e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      curVB = [0, 1, 2, 3].map(function (i) { return from[i] + (target[i] - from[i]) * e; });
+      el.mapSvg.setAttribute('viewBox', curVB.map(function (v) { return r2(v); }).join(' '));
+      if (p < 1) vbAnim = requestAnimationFrame(step);
+      else { vbAnim = null; curVB = target.slice(); el.mapSvg.setAttribute('viewBox', curVB.join(' ')); }
+    }
+    vbAnim = requestAnimationFrame(step);
   }
+
+  function applyMapMode(mode, animate) {
+    if (mode !== 'dg') mode = 'nation';
+    ui.mapMode = mode;
+    saveUi();
+    var svg = el.mapSvg;
+    if (!svg) return;
+    svg.classList.toggle('m-nation', mode === 'nation');
+    svg.classList.toggle('m-dg', mode === 'dg');
+    if (el.mapTitle) el.mapTitle.textContent = MAP_VIEWS[mode].label;
+    document.querySelectorAll('#mapMode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === mode); });
+    tweenVB(MAP_VIEWS[mode].vb, !!animate);
+    renderPins(compute());
+  }
+
+  function setPowerFilter(f) {
+    if (f !== 'ev' && f !== 'eng') f = 'all';
+    ui.powerFilter = f;
+    saveUi();
+    document.querySelectorAll('#pwrFilter button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-pwr') === f); });
+    renderAll();
+  }
+
+  function estTextW(s, f) {
+    var w = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0xAC00 && c <= 0xD7A3) w += f;
+      else if (c === 32) w += f * 0.33;
+      else if (c === 0xB7) w += f * 0.45;
+      else if (c === 40 || c === 41) w += f * 0.36;
+      else if (c === 46) w += f * 0.3;
+      else w += f * 0.62;
+    }
+    return w;
+  }
+  var PILL = { nf: 12.4, mf: 9.8, padX: 6.5, dot: 4.8, gap: 4.2, h: 21 };
+  function pillW(name, meta) {
+    return PILL.padX * 2 + PILL.dot + PILL.gap + estTextW(name, PILL.nf) + (meta ? PILL.gap + estTextW(meta, PILL.mf) : 0);
+  }
+  function pinPill(x, y, w, name, meta, cls, siteId, extraCls, action, aria) {
+    var col = COLOR[cls] || COLOR.g;
+    var metaCol = META_COL[cls] || '#86EFAC';
+    var h = PILL.h;
+    var out = '<g class="hub-pill' + (extraCls ? ' ' + extraCls : '') + '"'
+      + (siteId ? ' data-site-id="' + esc(siteId) + '"' : '')
+      + (action ? ' data-action="' + esc(action) + '"' : '')
+      + (siteId || action ? ' tabindex="0" role="button"' : '')
+      + ' aria-label="' + esc(aria || (name + ' ' + (meta || '') + ' 상세 보기')) + '">';
+    out += '<rect class="pill-rect" x="' + r2(x) + '" y="' + r2(y) + '" width="' + r2(w) + '" height="' + h + '" rx="5.6" fill="#0B1424" fill-opacity=".93" stroke="' + col + '" stroke-opacity=".74" stroke-width="1.5"/>';
+    out += '<circle cx="' + r2(x + PILL.padX + 2.4) + '" cy="' + r2(y + h / 2) + '" r="2.4" fill="' + col + '"/>';
+    var tx = x + PILL.padX + PILL.dot + PILL.gap;
+    out += '<text x="' + r2(tx) + '" y="' + r2(y + 14.4) + '" class="np-name">' + esc(name) + '</text>';
+    if (meta) out += '<text x="' + r2(tx + estTextW(name, PILL.nf) + PILL.gap) + '" y="' + r2(y + 14.4) + '" class="np-meta" style="fill:' + metaCol + '">' + esc(meta) + '</text>';
+    out += '</g>';
+    return out;
+  }
+
   function siteMetaText(info) {
-    var o = info.over;
-    return (o <= 0 ? 'D-' + Math.abs(o) : 'D+' + o) + ' · ' + (info.site.units ? info.site.units.length : info.site.unitCount) + '대';
+    var o = info.vOver != null ? info.vOver : info.over;
+    return (o <= 0 ? 'D-' + Math.abs(o) : 'D+' + o) + ' · ' + info.vUnitN + '대';
   }
-  function renderPins(D) {
+
+  function pinsNation(D) {
+    var u = MAP_VIEWS.nation.u;
     var out = [];
-    for (var i = 0; i < D.siteInfos.length; i++) {
-      var info = D.siteInfos[i], s = info.site, c = info.cls;
-      var col = COLOR[c], grad = GRAD[c];
-      var unitN = s.units ? s.units.length : (s.unitCount || 0);
-      var title = s.name + ' · ' + info.daysAgo + '일 경과 · ' + unitN + '대';
-      var showRoute = s.route && !info.doneToday;
-      if (isLabeled(s)) {
-        var x = s.x, y = s.y;
-        out.push('<g class="pin big" data-site-id="' + esc(s.id) + '" transform="translate(' + x + ',' + y + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(title) + '</title>');
-        if (c === 'r') {
-          out.push('<circle class="pulsering" r="46" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="3"/><circle r="58" fill="none" stroke="#EF4444" stroke-opacity=".26" stroke-width="2"/><circle r="48" fill="#EF4444" opacity=".13"/>');
+    var shown = 0;
+    var demo = state.mode === 'demo';
+    var pillSites = [];
+    D.siteInfos.forEach(function (info) {
+      if (info.vDays == null) return;
+      var s = info.site;
+      var c = info.vCls, col = COLOR[c], grad = GRAD[c];
+      var hub = demo ? NATION_HUBS[s.id] : null;
+      var x = s.x, y = s.y;
+      shown++;
+      var engBadge = ui.powerFilter !== 'ev' && (info.inspOver > 0 || info.inspSoon > 0);
+      if (hub) {
+        out.push('<g class="pin hub" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과 · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
+        if (c === 'r') out.push('<circle class="pulsering" r="16" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="1.6"/><circle r="20" fill="#EF4444" opacity=".12"/>');
+        out.push('<circle r="13" fill="' + col + '" opacity=".14"/>');
+        out.push('<circle r="9.4" fill="none" stroke="' + col + '" stroke-opacity=".42" stroke-width="1.1"/>');
+        out.push('<circle class="pin-body" r="5.6" fill="' + grad + '" stroke="#0B1120" stroke-width="1.8" filter="url(#softShadow)"/>');
+        if (info.vWarn > 0) out.push('<circle cx="6" cy="-6" r="2.7" fill="#F59E0B" stroke="#0B1020" stroke-width=".9"/>');
+        if (engBadge) out.push('<circle cx="-6.2" cy="-6.2" r="2.9" fill="' + (info.inspOver > 0 ? '#EF4444' : '#F59E0B') + '" stroke="#0B1020" stroke-width=".9"/>');
+        out.push('</g>');
+        var meta = info.vDays + '일';
+        var w = pillW(hub.label, meta);
+        var dy = (hub.dy || 0) / u;
+        var px, py;
+        if (hub.side === 'left') { px = x - w - 11; py = y + dy; }
+        else if (hub.side === 'right') { px = x + 11; py = y + dy; }
+        else if (hub.side === 'above') { px = x - w / 2; py = y - PILL.h - 9 + dy; }
+        else { px = x - w / 2; py = y + 9 + dy; }
+        px += (hub.dx || 0) / u;
+        out.push(pinPill(px, py, w, hub.label, meta, c, s.id));
+      } else {
+        out.push('<g class="pin dot" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과 · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
+        if (c === 'r') out.push('<circle class="pulsering" r="8" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="1.3"/>');
+        out.push('<circle r="6.6" fill="' + col + '" opacity=".16"/>');
+        out.push('<circle class="pin-body" r="3.4" fill="' + grad + '" stroke="#0B1120" stroke-width="1.1" filter="url(#softShadow)"/>');
+        if (engBadge) out.push('<circle cx="-3.7" cy="-3.7" r="1.9" fill="' + (info.inspOver > 0 ? '#EF4444' : '#F59E0B') + '" stroke="#0B1020" stroke-width=".7"/>');
+        out.push('</g>');
+        if (!demo && shown <= 16) pillSites.push({ info: info, idx: shown });
+      }
+    });
+    // 비데모(CSV·연동) 모드 : 업체명 필 라벨 — 겹치지 않게 자동 배치
+    if (pillSites.length) {
+      var h2 = PILL.h;
+      var occ = [];
+      D.siteInfos.forEach(function (ii) {
+        if (ii.vDays == null) return;
+        occ.push({ x0: ii.site.x - 5, y0: ii.site.y - 5, x1: ii.site.x + 5, y1: ii.site.y + 5 });
+      });
+      var minX = -76 + 8 / u, maxX = -76 + 870 / u, minY = -14 + 48 / u, maxY = -14 + 664 / u;
+      var placed = [];
+      pillSites.forEach(function (o) {
+        var info = o.info, s = info.site;
+        var meta = info.vDays + '일';
+        var label = trunc(s.name, 9);
+        var w = pillW(label, meta);
+        var cands = [[11, -h2 / 2], [-w - 11, -h2 / 2], [-w / 2, -h2 - 9], [-w / 2, 9], [11, -h2 - 4], [-w - 11, -h2 - 4], [11, 4], [-w - 11, 4], [-w / 2, -h2 - 22], [-w / 2, 22], [22, -h2 - 15], [-w - 22, -h2 - 15], [22, 15], [-w - 22, 15], [-w / 2, -h2 - 36], [-w / 2, 36]];
+        var best = null;
+        for (var ci = 0; ci < cands.length && !best; ci++) {
+          var qx = s.x + cands[ci][0] / u, qy = s.y + cands[ci][1] / u;
+          var box = { x0: qx, y0: qy, x1: qx + w, y1: qy + h2 };
+          if (box.x0 < minX || box.x1 > maxX || box.y0 < minY || box.y1 > maxY) continue;
+          var hit = false;
+          for (var k = 0; k < occ.length && !hit; k++) { var ob = occ[k]; if (!(box.x1 <= ob.x0 || ob.x1 <= box.x0 || box.y1 <= ob.y0 || ob.y1 <= box.y0)) hit = true; }
+          for (var k2 = 0; k2 < placed.length && !hit; k2++) { var pb = placed[k2]; if (!(box.x1 <= pb.x0 || pb.x1 <= box.x0 || box.y1 <= pb.y0 || pb.y1 <= box.y0)) hit = true; }
+          if (!hit) best = box;
         }
+        if (!best) { var bx = s.x + 11 / u, by = s.y - h2 / 2 / u; best = { x0: bx, y0: by, x1: bx + w, y1: by + h2 }; }
+        placed.push(best);
+        out.push(pinPill(best.x0, best.y0, w, label, meta, info.vCls, s.id));
+      });
+    }
+    // 대구·경북 클러스터 라벨 (데모)
+    if (demo) {
+      var dgSites = D.siteInfos.filter(function (ii) { return ii.vDays != null && DG_KEYS.indexOf(ii.site.district) >= 0; });
+      if (dgSites.length) {
+        var cUnits = 0, worst = 'g';
+        dgSites.forEach(function (ii) { cUnits += ii.vUnitN; if (CLS_RANK[ii.vCls] > CLS_RANK[worst]) worst = ii.vCls; });
+        var nm = NATION_CLUSTER.label, mt = dgSites.length + '곳 · ' + cUnits + '대';
+        var w2 = pillW(nm, mt);
+        var cxp = -76 + NATION_CLUSTER.sx / u, cyp = -14 + NATION_CLUSTER.sy / u;
+        var tx = -76 + 570 / u, ty = -14 + 366 / u;
+        out.push('<line x1="' + r2(cxp) + '" y1="' + r2(cyp + PILL.h * 0.55) + '" x2="' + r2(tx) + '" y2="' + r2(ty) + '" stroke="#60A5FA" stroke-opacity=".5" stroke-width="1.1" stroke-dasharray="2.4 2.2"/>');
+        out.push(pinPill(cxp, cyp, w2, nm, mt, worst, null, 'cluster', 'to-dg'));
+      }
+    }
+    return out.join('');
+  }
+
+  function pinsDG(D) {
+    var F = DG_S;
+    var out = [];
+    var shown = 0;
+    D.siteInfos.forEach(function (info) {
+      if (info.vDays == null) return;
+      var s = info.site;
+      if (DG_KEYS.indexOf(s.district) < 0) return;
+      shown++;
+      var c = info.vCls, col = COLOR[c], grad = GRAD[c];
+      var unitN = info.vUnitN;
+      var title = s.name + ' · ' + info.vDays + '일 경과 · ' + unitN + '대';
+      var showRoute = s.route && !info.doneToday;
+      var label = s.primary || (state.sites.length <= 14 && state.mode !== 'demo') || (state.mode !== 'demo' && shown <= 10);
+      if (label) {
+        out.push('<g class="pin big" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(s.x) + ',' + r2(s.y) + ') scale(' + F.toFixed(4) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(title) + '</title>');
+        if (c === 'r') out.push('<circle class="pulsering" r="46" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="3"/><circle r="58" fill="none" stroke="#EF4444" stroke-opacity=".26" stroke-width="2"/><circle r="48" fill="#EF4444" opacity=".13"/>');
         out.push('<circle class="pin-body" r="41" fill="' + col + '" opacity=".10"/>');
         out.push('<circle class="pin-body" r="33" fill="none" stroke="' + col + '" stroke-opacity=".38" stroke-width="2"/>');
         out.push('<circle class="pin-body" r="27" fill="' + grad + '" stroke="#0B1120" stroke-width="4" filter="url(#softShadow)"/>');
-        var dTxt = info.daysAgo + '일';
+        var dTxt = info.vDays + '일';
         out.push('<text y="7" text-anchor="middle" class="pdays"' + (dTxt.length > 4 ? ' style="font-size:17px"' : '') + '>' + dTxt + '</text>');
-        if (info.warnUnits > 0) out.push('<circle cx="20" cy="-20" r="8" fill="#F59E0B" stroke="#0B1020" stroke-width="2.6"/>');
-        if (showRoute) out.push('<g><circle cx="-21" cy="-21" r="14" fill="#0B1424" stroke="#93C5FD" stroke-width="2.2"/><text x="-21" y="-15.5" text-anchor="middle" class="rnum">' + s.route + '</text></g>');
+        if (info.vWarn > 0) out.push('<circle cx="20" cy="-20" r="8" fill="#F59E0B" stroke="#0B1020" stroke-width="2.6"/>');
+        if (ui.powerFilter !== 'ev' && info.inspOver > 0) out.push('<circle cx="0" cy="-44" r="9" fill="#EF4444" stroke="#0B1020" stroke-width="2.6"/>');
+        else if (ui.powerFilter !== 'ev' && info.inspSoon > 0) out.push('<circle cx="0" cy="-44" r="9" fill="#F59E0B" stroke="#0B1020" stroke-width="2.6"/>');
+        if (showRoute) out.push('<g><circle cx="-28" cy="-28" r="15" fill="#0B1424" stroke="#93C5FD" stroke-width="2.2"/><text x="-28" y="-22.5" text-anchor="middle" class="rnum">' + s.route + '</text></g>');
         out.push('</g>');
-        // 라벨 카드
         var name = trunc(s.name, 9);
         var w = Math.max(138, Math.min(236, name.length * 22 + 30));
-        var lx = s.lx != null ? x + s.lx : Math.round(x - w / 2);
-        // 샘플 대표 핀은 시안 좌표 그대로, 업로드/연동 사이트는 구역 내 순번에 따라 핀 위/아래 번갈아 라벨
-        var above = s.labelAbove != null ? s.labelAbove : y > 380;
-        var ly = s.lx != null ? y + s.ly : (above ? y - 96 : y + 38);
+        var lx = s.lx != null ? s.lx : -w / 2;
+        var above = s.labelAbove != null ? s.labelAbove : false;
+        var ly = s.ly != null ? s.ly : (above ? -96 : 38);
         var meta = siteMetaText(info);
         var strokeOp = c === 'r' ? '.7' : c === 'a' ? '.62' : (c === 'b' ? '.55' : '.5');
-        out.push('<g class="pin-label" data-site-id="' + esc(s.id) + '" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기">'
-          + '<rect class="pl-rect" x="' + lx + '" y="' + ly + '" width="' + w + '" height="50" rx="11" fill="#0B1424" fill-opacity=".94" stroke="' + col + '" stroke-opacity="' + strokeOp + '" stroke-width="1.7"/>'
-          + '<text x="' + (lx + 12) + '" y="' + (ly + 22) + '" class="pname">' + esc(name) + '</text>'
-          + '<text x="' + (lx + 12) + '" y="' + (ly + 44) + '" class="pmeta" style="fill:' + META_COL[c] + '">' + esc(meta) + '</text>'
+        if (DG_LEADERS[s.id]) {
+          var clx = s.x + (lx + w) * F, cly = s.y + (ly + 14) * F;
+          var ddx = clx - s.x, ddy = cly - s.y, dlen = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+          var ex = s.x + ddx / dlen * (40 / MAP_VIEWS.dg.u), ey = s.y + ddy / dlen * (40 / MAP_VIEWS.dg.u);
+          out.push('<line x1="' + r2(clx) + '" y1="' + r2(cly) + '" x2="' + r2(ex) + '" y2="' + r2(ey) + '" stroke="#7FA8E8" stroke-opacity=".55" stroke-width="1.2" stroke-dasharray="2.6 2.6"/>');
+        }
+        out.push('<g class="pin-label" data-site-id="' + esc(s.id) + '" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기" transform="translate(' + r2(s.x + lx * F) + ',' + r2(s.y + ly * F) + ') scale(' + F.toFixed(4) + ')">'
+          + '<rect class="pl-rect" x="0" y="0" width="' + w + '" height="50" rx="11" fill="#0B1424" fill-opacity=".94" stroke="' + col + '" stroke-opacity="' + strokeOp + '" stroke-width="1.7"/>'
+          + '<text x="12" y="22" class="pname">' + esc(name) + '</text>'
+          + '<text x="12" y="44" class="pmeta" style="fill:' + META_COL[c] + '">' + esc(meta) + '</text>'
           + '</g>');
       } else {
-        var x2 = s.x, y2 = s.y;
-        out.push('<g class="pin small" data-site-id="' + esc(s.id) + '" transform="translate(' + x2 + ',' + y2 + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(title) + '</title>');
+        out.push('<g class="pin small" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(s.x) + ',' + r2(s.y) + ') scale(' + F.toFixed(4) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(title) + '</title>');
         if (c === 'r') out.push('<circle class="pulsering" r="22" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="2.4"/>');
         out.push('<circle class="pin-body" r="24" fill="' + col + '" opacity=".12"/>');
         out.push('<circle class="pin-body" r="12" fill="' + grad + '" stroke="#0B1120" stroke-width="3" filter="url(#softShadow)"/>');
-        if (info.warnUnits > 0) out.push('<circle cx="11" cy="-11" r="5.5" fill="#F59E0B" stroke="#0B1020" stroke-width="2.2"/>');
+        if (info.vWarn > 0) out.push('<circle cx="11" cy="-11" r="5.5" fill="#F59E0B" stroke="#0B1020" stroke-width="2.2"/>');
+        if (ui.powerFilter !== 'ev' && info.inspOver > 0) out.push('<circle cx="-11" cy="-11" r="5.5" fill="#EF4444" stroke="#0B1020" stroke-width="2.2"/>');
+        else if (ui.powerFilter !== 'ev' && info.inspSoon > 0) out.push('<circle cx="-11" cy="-11" r="5.5" fill="#F59E0B" stroke="#0B1020" stroke-width="2.2"/>');
         if (showRoute) out.push('<g><circle cx="-12" cy="-12" r="9.5" fill="#0B1424" stroke="#93C5FD" stroke-width="2"/><text x="-12" y="-8" text-anchor="middle" class="rnum" style="font-size:12px">' + s.route + '</text></g>');
         out.push('</g>');
       }
-    }
-    el.pinsLayer.innerHTML = out.join('');
+    });
+    return out.join('');
   }
 
-  function renderRoute(D) {
-    var rs = D.siteInfos.filter(function (i) { return i.site.route && !i.doneToday; })
+  function routeDG(D) {
+    var F = DG_S;
+    var rs = D.siteInfos.filter(function (i) { return i.vDays != null && i.site.route && !i.doneToday && DG_KEYS.indexOf(i.site.district) >= 0; })
       .sort(function (a, b) { return a.site.route - b.site.route; });
     var html = '';
     if (rs.length >= 2) {
       var d = 'M' + rs[0].site.x + ' ' + rs[0].site.y;
       for (var k = 1; k < rs.length; k++) {
         var x1 = rs[k - 1].site.x, y1 = rs[k - 1].site.y, x2 = rs[k].site.x, y2 = rs[k].site.y;
-        d += ' C' + Math.round(x1 + (x2 - x1) * 0.33) + ' ' + Math.round(y1 + (y2 - y1) * 0.22) + ',' +
-          Math.round(x1 + (x2 - x1) * 0.66) + ' ' + Math.round(y1 + (y2 - y1) * 0.78) + ',' + x2 + ' ' + y2;
+        d += ' C' + r2(x1 + (x2 - x1) * 0.33) + ' ' + r2(y1 + (y2 - y1) * 0.22) + ',' +
+          r2(x1 + (x2 - x1) * 0.66) + ' ' + r2(y1 + (y2 - y1) * 0.78) + ',' + r2(x2) + ' ' + r2(y2);
       }
-      html = '<g fill="none" stroke-linecap="round"><path d="' + d + '" stroke="#0B1120" stroke-opacity=".6" stroke-width="7.5"/>'
-        + '<path d="' + d + '" stroke="#E2E8F0" stroke-opacity=".88" stroke-width="3.4" stroke-dasharray="11 9"/></g>';
+      html = '<g fill="none" stroke-linecap="round"><path d="' + d + '" stroke="#0B1120" stroke-opacity=".6" stroke-width="' + r2(7.5 * F) + '"/>'
+        + '<path d="' + d + '" stroke="#E2E8F0" stroke-opacity=".88" stroke-width="' + r2(3.4 * F) + '" stroke-dasharray="' + r2(11 * F) + ' ' + r2(9 * F) + '"/></g>';
     }
-    el.routeLayer.innerHTML = html;
+    return html;
+  }
 
-    // 지도 상단 칩 / 하단 문구
+  function setScale(txt, px) {
+    if (el.mapScaleTxt) el.mapScaleTxt.textContent = txt;
+    if (el.mapScaleBar) el.mapScaleBar.style.width = Math.round(px) + 'px';
+  }
+
+  function renderMapChip(D) {
+    var rs = D.siteInfos.filter(function (i) { return i.site.route && !i.doneToday; })
+      .sort(function (a, b) { return a.site.route - b.site.route; });
     var remain = Math.max(0, D.todayPlanned - D.todayDone);
     if (rs.length) {
       el.mapChipT.textContent = '오늘 순회 코스 ' + rs.length + '곳';
@@ -640,27 +1010,66 @@
       el.mapChipR.textContent = '남은 코스 없음';
       el.mapChipS.textContent = '(오늘 남은 ' + remain + '곳)';
     }
-    var labeled = D.siteInfos.filter(function (i) { return isLabeled(i.site); }).length;
-    var footNote = state.mode === 'demo' ? '※ 가상 샘플' : state.mode === 'csv' ? '※ 주소록 데이터' : state.mode === 'supabase' ? '※ Supabase 실시간' : '※ 현장 앱 기록';
-    el.mapFoot1.innerHTML = '<b>원 안 = 방문 후 경과일</b>(30일) · ' + D.totalSites + '개 업체 ' + D.totalUnits + '대' +
-      (D.totalSites > labeled ? ' · 큰 핀 ' + labeled + '곳 대표' : '') + ' · 작은 점 = 배터리 주의 ' + D.battery.count + '건 · 파란 번호 = 순회 코스 · 핀 클릭 = 상세 보기 · ' +
-      footNote + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
-    el.mapFoot2.innerHTML = '';
   }
 
-  /* ─────────────── 렌더 : 구역 차트 ─────────────── */
+  function renderPins(D) {
+    var dg = ui.mapMode === 'dg';
+    var pf = ui.powerFilter;
+    var pfTxt = pf === 'ev' ? '전동' : pf === 'eng' ? '엔진' : '';
+    var shown = 0;
+    D.siteInfos.forEach(function (i) {
+      if (i.vDays == null) return;
+      if (dg && DG_KEYS.indexOf(i.site.district) < 0) return;
+      shown++;
+    });
+    if (dg) {
+      el.pinsLayer.innerHTML = pinsDG(D);
+      el.routeLayer.innerHTML = routeDG(D);
+      var dgUnits = 0, dgSites = 0;
+      D.siteInfos.forEach(function (i) { if (i.vDays != null && DG_KEYS.indexOf(i.site.district) >= 0) { dgSites++; dgUnits += i.vUnitN; } });
+      var labeled = D.siteInfos.filter(function (i) { return i.vDays != null && i.site.primary && DG_KEYS.indexOf(i.site.district) >= 0; }).length;
+      var footNote = state.mode === 'demo' ? '※ 가상 샘플' : state.mode === 'csv' ? '※ 주소록 데이터' : state.mode === 'supabase' ? '※ Supabase 실시간' : '※ 현장 앱 기록';
+      el.mapFoot1.innerHTML = '<b>원 안 = 방문 후 경과일</b>(30일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '대구·경북 ' + dgSites + '곳 ' + dgUnits + '대' + (dgSites > labeled ? ' · 큰 핀 ' + labeled + '곳 대표' : '') + ' · 파란 번호 = 순회 코스 · 핀 클릭 = 상세 보기 · ' + footNote + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
+      setScale('50 km', 44.9 * MAP_VIEWS.dg.u);
+    } else {
+      el.pinsLayer.innerHTML = pinsNation(D);
+      el.routeLayer.innerHTML = '';
+      var footNote2 = state.mode === 'demo' ? '※ 가상 샘플' : state.mode === 'csv' ? '※ 주소록 데이터' : state.mode === 'supabase' ? '※ Supabase 실시간' : '※ 현장 앱 기록';
+      el.mapFoot1.innerHTML = '<b>핀 = 업체 위치</b> · 색 = 방문 후 경과일(30일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '표시 ' + shown + '곳 / 전체 ' + D.totalSites + '곳 · ' + D.totalUnits + '대 (전동 ' + D.evUnits + ' · 엔진 ' + D.engUnits + ') · 핀 클릭 = 상세 · ' + footNote2 + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
+      setScale('100 km', 89.8 * MAP_VIEWS.nation.u);
+    }
+    el.mapFoot2.innerHTML = '';
+    renderMapChip(D);
+  }
+
+  /* ─────────────── 렌더 : 권역 차트 ─────────────── */
   function renderChart(D) {
-    el.chartSub.textContent = D.districtStats.length + '개 구역 · ' + D.totalUnits + '대';
+    var pf = ui.powerFilter;
+    var pfLabel = pf === 'ev' ? '전동' : pf === 'eng' ? '엔진' : '';
+    el.chartSub.textContent = (pfLabel ? pfLabel + ' · ' : '') + D.viewSites + '개 업체 · ' + D.viewUnits + '대';
     var out = [];
-    D.districtStats.forEach(function (d) {
+    D.regionStats.forEach(function (d) {
       var col, bg;
       if (d.pct >= 85) { col = '#4ADE80'; bg = 'linear-gradient(90deg,#16A34A,#4ADE80)'; }
       else if (d.pct >= 70) { col = '#FBBF24'; bg = 'linear-gradient(90deg,#D97706,#FBBF24)'; }
       else { col = '#F87171'; bg = 'linear-gradient(90deg,#DC2626,#F87171)'; }
-      out.push('<div class="crow"><div class="crow-top"><span class="crow-name">' + esc(d.name) + '</span><span class="crow-cnt">' + d.units + '대</span><span class="crow-pct" style="color:' + col + '">' + d.pct + '%</span></div><div class="crow-bar"><i style="width:' + Math.max(2, Math.min(100, d.pct)) + '%;background:' + bg + '"></i></div></div>');
+      out.push('<div class="crow" data-key="' + esc(d.key) + '" data-sites="' + d.sites + '" data-units="' + d.units + '" data-ontime="' + d.onTime + '" data-pct="' + d.pct + '">'
+        + '<div class="crow-top"><span class="crow-name">' + esc(d.name) + '</span><span class="crow-pct" style="color:' + col + '">' + d.pct + '%</span></div>'
+        + '<div class="crow-bar-row"><div class="crow-bar"><i style="width:' + Math.max(2, Math.min(100, d.pct)) + '%;background:' + bg + '"></i></div><span class="crow-cnt">' + d.sites + '곳 · ' + d.units + '대</span></div>'
+        + '</div>');
     });
     el.chartRows.innerHTML = out.join('');
-    el.chartNote.textContent = '주기 진행률 = 최근 30일 내 방문 완료 비중 · 전체 가중평균 ' + D.overallPct.toFixed(1) + '%';
+    var sumSites = 0, sumUnits = 0;
+    D.regionStats.forEach(function (d) { sumSites += d.sites; sumUnits += d.units; });
+    var ok = sumSites === D.viewSites && sumUnits === D.viewUnits;
+    if (el.chartTotal) {
+      el.chartTotal.innerHTML = '<b>' + (pfLabel ? pfLabel + ' 합계' : '전국 합계') + '</b><span>' + sumSites + '곳 · ' + sumUnits + '대 · 가중평균 ' + D.overallPct.toFixed(1) + '%</span>';
+      el.chartTotal.className = 'chart-total' + (ok ? '' : ' bad');
+      el.chartTotal.setAttribute('data-ok', ok ? '1' : '0');
+      el.chartTotal.setAttribute('data-sites', String(sumSites));
+      el.chartTotal.setAttribute('data-units', String(sumUnits));
+    }
+    el.chartNote.textContent = '권역 합계 ' + sumSites + '곳 · ' + sumUnits + '대 ' + (ok ? '= 전체 합계 일치' : '≠ 전체 합계 불일치') + ' · 주기 진행률 = 최근 30일 내 방문 완료 비중';
   }
 
   /* ─────────────── 렌더 : KPI ─────────────── */
@@ -681,6 +1090,13 @@
     el.k3b2.style.width = (lc.week / tot * 100).toFixed(1) + '%';
     el.k3b3.style.width = (lc.later / tot * 100).toFixed(1) + '%';
     el.kpi3Foot.textContent = '합계 ' + lc.total + '대';
+    if (el.kpi3Insp) {
+      var ins = D.insp;
+      var icls = ins.over > 0 ? 'rd' : ins.soon > 0 ? 'am' : 'ok';
+      el.kpi3Insp.innerHTML = '엔진 정기검사 <b class="' + icls + '">초과 ' + ins.over + ' · 임박 ' + ins.soon + '</b>';
+      el.kpi3Insp.setAttribute('data-over', String(ins.over));
+      el.kpi3Insp.setAttribute('data-soon', String(ins.soon));
+    }
 
     var wk = D.week;
     el.kpi4Num.textContent = wk.done;
@@ -706,7 +1122,9 @@
       var warn = v.load != null && Number(v.load) < 47;
       var model = info.site.units && info.site.units[0] ? info.site.units[0].model : '지게차';
       var det;
-      if (warn) det = '부하전압 ' + fmt1(v.load) + 'V · 배터리 주의';
+      if (v.eng && info.evN === 0) det = '엔진 ' + v.eng.units + '대 · 엔진오일 ' + v.eng.oil + ' · 가동 ' + fmtNum(v.eng.hours) + 'hr';
+      else if (v.eng) det = '증류수 ' + v.water + 'L · 엔진오일 ' + v.eng.oil + ' · 가동 ' + fmtNum(v.eng.hours) + 'hr';
+      else if (warn) det = '부하전압 ' + fmt1(v.load) + 'V · 배터리 주의';
       else if ((v.work || []).indexOf('정기점검') >= 0) det = model + ' · 증류수 ' + v.water + 'L · 2달 점검';
       else det = model + ' · 증류수 ' + v.water + 'L 보충';
       evs.push({
@@ -715,11 +1133,19 @@
         site: info.site.name, det: det, isNew: (now - t) < 120000 && (now - t) >= -5000 && !v.seed
       });
     }
-    // 상태 알림(기한 초과 · 배터리 주의 · 2달 점검 진행)은 최근 방문 3건 바로 뒤 시각으로 끼워 넣어
-    // 피드가 "방문 + 조치 알림"이 섞인 관제 피드로 보이게 한다.
     evs.sort(function (a, b) { return b.t - a.t; });
-    var anchor = evs.length >= 3 ? evs[2].t : (evs.length ? evs[evs.length - 1].t : now) - 60000;
+    var anchor = evs.length >= 2 ? evs[1].t : (evs.length ? evs[0].t : now) - 60000;
     var conds = [];
+    if (D.insp.list.length) {
+      var ia = D.insp.list[0];
+      var io = ia.due < 0;
+      conds.push({
+        t: anchor - 30000, kind: 'insp', cls: io ? 'r' : 'a', stat: '검사', statCls: io ? 'r' : 'a',
+        site: ia.site.name,
+        det: '정기검사 ' + (io ? 'D+' + Math.abs(ia.due) + ' 초과' : 'D-' + ia.due + ' 임박') + ' · ' + ia.unit.model + ' · ' + (ia.unit.plateNo || ''),
+        isNew: false
+      });
+    }
     if (D.overdue.list.length) {
       var o = D.overdue.list[0];
       conds.push({
@@ -750,7 +1176,7 @@
     var evs = buildFeed(D);
     var out = [];
     evs.forEach(function (e) {
-      var rowCls = 'frow' + (e.isNew ? ' new' : e.kind === 'alert' ? ' alert' : e.kind === 'warn' ? ' warn' : '');
+      var rowCls = 'frow' + (e.isNew ? ' new' : e.kind === 'alert' ? ' alert' : e.kind === 'warn' ? ' warn' : (e.kind === 'insp' && e.cls === 'r') ? ' alert' : '');
       out.push('<div class="' + rowCls + '">'
         + '<span class="ftime">' + kstHM(e.t) + '</span>'
         + '<span class="fnew">' + (e.isNew ? '<span>방금</span>' : '') + '</span>'
@@ -763,31 +1189,62 @@
     el.feedList.innerHTML = out.join('');
   }
 
-  /* ─────────────── 렌더 : 조치 필요 큐 ─────────────── */
+  /* ─────────────── 렌더 : 조치 필요 큐 (방문 초과 + 엔진 정기검사) ─────────────── */
+  function buildQueueItems(D) {
+    var items = [];
+    D.overdue.list.forEach(function (o) { items.push({ type: 'site', info: o, priority: o.priority, sev: o.over, site: o.site }); });
+    D.insp.list.forEach(function (a) {
+      var over = a.due < 0;
+      items.push({ type: 'insp', info: D.byId[a.site.id], priority: over ? 'P1' : 'P2', sev: over ? -a.due : 30 - a.due, site: a.site, unit: a.unit, due: a.due });
+    });
+    items.sort(function (x, y) {
+      var px = x.priority === 'P1' ? 0 : 1, py = y.priority === 'P1' ? 0 : 1;
+      if (px !== py) return px - py;
+      var tx = x.type === 'site' ? 0 : 1, ty = y.type === 'site' ? 0 : 1;
+      if (tx !== ty) return tx - ty;
+      return y.sev - x.sev;
+    });
+    return items;
+  }
+
   function renderQueue(D) {
-    var list = D.overdue.list.slice(0, 3);
-    el.queueCount.textContent = D.overdue.count + '건';
-    el.queueSub.textContent = 'P1 ' + D.overdue.p1 + ' · P2 ' + D.overdue.p2;
+    var all = buildQueueItems(D);
+    var list = all.slice(0, 4);
+    el.queueCount.textContent = (D.overdue.count + D.insp.count) + '건';
+    el.queueSub.textContent = '방문 ' + D.overdue.count + ' · 엔진검사 ' + D.insp.count;
     if (!list.length) {
       el.queueCards.innerHTML = '<article class="qcard qempty">✓ 오늘 조치 필요 없음 <small>기한 초과 0곳 · 다음 순회 예정대로</small></article>';
       return;
     }
     var out = [];
-    list.forEach(function (o, k) {
-      var cls = o.priority === 'P1' ? 'p1' : 'p2';
-      var pill = o.priority === 'P1' ? '오늘 1순위 방문' : (o.warnUnits > 0 ? '전화 확인' : '이번 주 포함');
-      var parts = [o.daysAgo + '일 경과'];
-      if (o.warnUnits > 0 && o.minLoad != null) parts.push('<span class="warn">부하전압 ' + fmt1(o.minLoad) + 'V · 배터리 주의</span>');
-      else parts.push('30일 주기 ' + o.over + '일 초과');
-      if (String(o.site.memo || '').indexOf('2달') >= 0 && o.warnUnits === 0) parts.push('2달 주기 점검 미완');
-      parts.push('지게차 ' + (o.site.units ? o.site.units.length : o.site.unitCount) + '대');
-      out.push('<article class="qcard ' + cls + '" data-site-id="' + esc(o.site.id) + '" tabindex="0" role="button" aria-label="' + esc(o.site.name) + ' 상세 보기">'
-        + '<div class="qc-r1"><span class="pbadge ' + cls + '">' + o.priority + '</span><span class="qd">D+' + o.over + '</span><span class="qname">' + esc(trunc(o.site.name, 8)) + '</span>'
-        + '<span class="qpill ' + cls + '">' + pill + '</span></div>'
-        + '<div class="qc-r2">'
-        + (o.site.route && !o.doneToday ? '<span class="qroute">코스 ' + CIRCLED[o.site.route - 1] + '</span>' : '')
-        + '<span class="qdet">' + parts.join(' · ') + '</span></div>'
-        + '</article>');
+    list.forEach(function (it) {
+      var cls = it.priority === 'P1' ? 'p1' : 'p2';
+      if (it.type === 'site') {
+        var o = it.info;
+        var pill = o.priority === 'P1' ? '오늘 1순위 방문' : (o.warnUnits > 0 ? '전화 확인' : '이번 주 포함');
+        var parts = [o.daysAgo + '일 경과'];
+        if (o.warnUnits > 0 && o.minLoad != null) parts.push('<span class="warn">부하전압 ' + fmt1(o.minLoad) + 'V · 배터리 주의</span>');
+        else parts.push('30일 주기 ' + o.over + '일 초과');
+        if (String(o.site.memo || '').indexOf('2달') >= 0 && o.warnUnits === 0) parts.push('2달 주기 점검 미완');
+        parts.push('지게차 ' + (o.site.units ? o.site.units.length : o.site.unitCount) + '대');
+        out.push('<article class="qcard ' + cls + '" data-site-id="' + esc(o.site.id) + '" tabindex="0" role="button" aria-label="' + esc(o.site.name) + ' 상세 보기">'
+          + '<div class="qc-r1"><span class="pbadge ' + cls + '">' + o.priority + '</span><span class="qd">D+' + o.over + '</span><span class="qname">' + esc(trunc(o.site.name, 8)) + '</span>'
+          + '<span class="qpill ' + cls + '">' + pill + '</span></div>'
+          + '<div class="qc-r2">'
+          + (o.site.route && !o.doneToday ? '<span class="qroute">코스 ' + CIRCLED[o.site.route - 1] + '</span>' : '')
+          + '<span class="qdet">' + parts.join(' · ') + '</span></div>'
+          + '</article>');
+      } else {
+        var u = it.unit, ov = it.due < 0;
+        var pill2 = ov ? '정기검사 초과' : '정기검사 임박';
+        var dTxt = ov ? 'D+' + Math.abs(it.due) : 'D-' + it.due;
+        out.push('<article class="qcard ' + cls + '" data-site-id="' + esc(it.site.id) + '" tabindex="0" role="button" aria-label="' + esc(it.site.name) + ' 정기검사 상세 보기">'
+          + '<div class="qc-r1"><span class="pbadge ' + cls + '">' + it.priority + '</span><span class="qd">' + dTxt + '</span><span class="qname">' + esc(trunc(it.site.name, 8)) + '</span>'
+          + '<span class="qpill ' + cls + '">' + pill2 + '</span></div>'
+          + '<div class="qc-r2"><span class="qroute qeng">엔진</span>'
+          + '<span class="qdet">정기검사 ' + esc(u.inspectDate) + ' · ' + esc(u.model) + ' · 번호판 ' + esc(u.plateNo || '-') + '</span></div>'
+          + '</article>');
+      }
     });
     el.queueCards.innerHTML = out.join('');
   }
@@ -799,6 +1256,7 @@
     el.msCheck.textContent = D.month.checkRate + '%';
     el.msWater.textContent = fmtNum(D.month.water) + 'L';
     el.msWaterSub.textContent = '(' + fmtNum(D.month.bottles) + '통 · 5L 기준)';
+    el.msPower.textContent = D.evUnits + ' / ' + D.engUnits + '대';
     el.msGap.textContent = D.month.avgGap + '일';
   }
 
@@ -808,7 +1266,6 @@
     setModeBadge();
     renderChips(D);
     renderPins(D);
-    renderRoute(D);
     renderChart(D);
     renderKPIs(D);
     renderFeed(D);
@@ -820,6 +1277,12 @@
 
   /* ─────────────── 드로어 ─────────────── */
   function findInfo(D, id) { return D ? D.byId[id] : compute().byId[id]; }
+
+  function inspBadgeHTML(u, today) {
+    var st = inspStatus(u.inspectDate, today);
+    if (!st) return '';
+    return '<span class="insp-badge ' + st.cls + '">정기검사 ' + esc(u.inspectDate) + '<b>' + st.label + '</b></span>';
+  }
 
   function renderDrawer(D) {
     var id = ui.drawerSiteId;
@@ -842,13 +1305,29 @@
     $('drOver').textContent = info.over <= 0 ? 'D-' + Math.abs(info.over) : 'D+' + info.over;
     $('drUnits').textContent = unitN + '대';
     $('drLast').textContent = info.lastMs ? kstMD(info.lastMs) : '-';
+
+    // 기종 요약 (전동 · 엔진 · 엔진 정기검사)
+    var pw = $('drPower');
+    if (pw) {
+      var ph = '<span class="pw-pill ev">전동 ' + info.evN + '대</span>';
+      if (info.engN > 0) {
+        ph += '<span class="pw-pill eng">엔진 ' + info.engN + '대</span>';
+        if (info.inspOver > 0) ph += '<span class="pw-pill insp-over">정기검사 초과 ' + info.inspOver + '대 · D+' + Math.abs(info.inspMinDue) + '</span>';
+        else if (info.inspSoon > 0) ph += '<span class="pw-pill insp-soon">정기검사 임박 ' + info.inspSoon + '대 · D-' + info.inspMinDue + '</span>';
+        else ph += '<span class="pw-pill insp-ok">정기검사 정상</span>';
+      }
+      pw.innerHTML = ph;
+    }
+
     var memo = esc(s.memo || '메모 없음');
     if (info.warnUnits > 0 && info.minLoad != null) memo += ' · <b>부하전압 ' + fmt1(info.minLoad) + 'V 배터리 주의 (' + info.warnUnits + '대)</b>';
+    if (info.inspOver > 0) memo += ' · <b>엔진 정기검사 초과 ' + info.inspOver + '대</b>';
     $('drMemo').innerHTML = memo;
 
     // 최근 방문 이력 (최근 5건)
     var vout = [];
     var now = Date.now();
+    var today = D.today;
     info.visits.slice(0, 5).forEach(function (v) {
       var t = parseISO(v.at);
       var isNew = (now - t) < 120000 && (now - t) >= -5000 && !v.seed;
@@ -859,36 +1338,73 @@
       var tags = [];
       if (v.tire) tags.push('타이어 ' + v.tire);
       if (v.grease && v.grease.length) tags.push('그리스 ' + v.grease.join('·'));
+      var engLine = '';
+      if (v.eng) {
+        engLine = '<div class="dv-eng-line">'
+          + '<span class="eh">엔진 ' + v.eng.units + '대</span>'
+          + '<span>엔진오일 <b>' + esc(v.eng.oil) + '</b></span>'
+          + '<span>오일필터 <b>' + esc(v.eng.filter) + '</b></span>'
+          + '<span>냉각수 <b>' + esc(v.eng.coolant) + '</b></span>'
+          + '<span>에어클리너 <b>' + esc(v.eng.air) + '</b></span>'
+          + '<span class="eh">' + fmtNum(v.eng.hours) + 'hr</span>'
+          + '</div>';
+      }
+      var wZero = Number(v.water) === 0;
+      var vMain, vSub;
+      if (v.load != null) { vMain = '부하 ' + loadTxt; vSub = baseTxt + (v.by ? ' · ' + esc(v.by) : ''); }
+      else { vMain = '엔진 점검'; vSub = v.eng ? '엔진오일 ' + esc(v.eng.oil) + (v.by ? ' · ' + esc(v.by) : '') : (v.by ? esc(v.by) : ''); }
       vout.push('<div class="dv-row' + (isNew ? ' new' : '') + '">'
         + '<div class="dv-date"><b>' + md + '</b><span>' + hm + '</span></div>'
-        + '<div><span class="dv-water">' + esc(v.water + 'L') + '</span></div>'
-        + '<div class="dv-v"><b class="' + (warn ? 'warn' : '') + '">부하 ' + loadTxt + '</b><span>' + baseTxt + (v.by ? ' · ' + esc(v.by) : '') + '</span></div>'
+        + '<div><span class="dv-water' + (wZero ? ' zero' : '') + '">' + esc((Number(v.water) || 0) + 'L') + '</span></div>'
+        + '<div class="dv-v"><b class="' + (warn ? 'warn' : '') + '">' + esc(vMain) + '</b><span>' + vSub + '</span></div>'
         + '<div class="dv-tag"><b>' + esc(tags[0] || '') + '</b><span>' + esc(tags[1] || '') + '</span></div>'
-        + '</div>');
+        + engLine + '</div>');
     });
     if (!vout.length) vout.push('<div class="dv-row"><div class="dv-v"><b>방문 기록 없음</b></div></div>');
     $('drVisits').innerHTML = vout.join('');
 
-    // 장비 목록
+    // 장비 목록 (전동 = 부하전압·2달점검 / 엔진 = 번호판·정기검사·가동시간·엔진 점검 4종)
     $('drUnitCount').textContent = unitN + '대';
     var uout = [];
-    var today = D.today;
     (s.units || []).forEach(function (u) {
       var ud = u.lastVisit ? Math.max(0, diffDays(u.lastVisit, today)) : info.daysAgo;
       var stale = ud > CYCLE_DAYS;
-      var loadWarn = u.loadV != null && u.loadV < 47;
-      var due = u.loadCheckedAt ? LOAD_CYCLE - diffDays(u.loadCheckedAt, today) : null;
-      var tags = '';
-      if (loadWarn) tags += '<i class="bat">배터리 주의</i>';
-      if (due != null && due < 0) tags += '<i class="ov">2달 점검 초과</i>';
-      else if (due != null && due <= 14) tags += '<i class="soon">2달 점검 D-' + due + '</i>';
-      if (!tags) tags = '<i class="ok">정상</i>';
-      uout.push('<div class="du-row' + (loadWarn ? ' warn' : stale ? ' stale' : '') + '">'
-        + '<div class="du-id"><b>' + esc(u.code || u.id) + '</b><span>' + esc(u.model || '지게차') + '</span></div>'
-        + '<div class="du-last"><span>마지막 방문</span><b class="' + (stale ? 'stale' : '') + '">' + (u.lastVisit ? kstMD(parseISO(u.lastVisit)) + ' · ' + ud + '일' : '-') + '</b></div>'
-        + '<div class="du-load"><span>부하전압</span><b class="' + (loadWarn ? 'warn' : '') + '">' + (u.loadV != null ? fmt1(u.loadV) + 'V' : '—') + '</b></div>'
-        + '<div class="du-tag">' + tags + '</div>'
-        + '</div>');
+      if (pwrOf(u) === 'eng') {
+        var st = inspStatus(u.inspectDate, today);
+        var stCls = st ? st.cls : 'ok';
+        var rowCls = 'du-row eng' + (stCls === 'over' ? ' warn stale' : stCls === 'soon' ? ' warn' : stale ? ' stale' : '');
+        var lv = info.visits && info.visits[0] && info.visits[0].eng;
+        uout.push('<div class="' + rowCls + '">'
+          + '<div class="du-top"><span class="pw-badge eng">엔진</span><b class="du-code">' + esc(u.code || u.id) + '</b>'
+          + '<span class="du-model">' + esc(u.model || '지게차') + ' · ' + esc(u.fuel || '디젤') + '</span>'
+          + inspBadgeHTML(u, today) + '</div>'
+          + '<div class="du-mid">'
+          + '<span class="plate"><em>번호판</em>' + esc(u.plateNo || '-') + '</span>'
+          + '<span class="du-kv"><em>마지막 방문</em><b' + (stale ? ' style="color:#FCA5A5"' : '') + '>' + (u.lastVisit ? kstMD(parseISO(u.lastVisit)) + ' · ' + ud + '일' : '-') + '</b></span>'
+          + '<span class="du-kv"><em>가동시간</em><b class="hr">' + (u.hourMeter != null ? fmtNum(u.hourMeter) + ' hr' : '—') + '</b></span>'
+          + '</div>'
+          + '<div class="du-eng-line">'
+          + '<span><i>엔진오일</i><b>' + esc(lv ? lv.oil : '점검') + '</b></span>'
+          + '<span><i>오일필터</i><b>' + esc(lv ? lv.filter : '점검') + '</b></span>'
+          + '<span><i>냉각수</i><b class="' + (lv && lv.coolant !== '정상' ? '' : 'n') + '">' + esc(lv ? lv.coolant : '정상') + '</b></span>'
+          + '<span><i>에어클리너</i><b>' + esc(lv ? lv.air : '청소') + '</b></span>'
+          + '</div>'
+          + '</div>');
+      } else {
+        var loadWarn = u.loadV != null && u.loadV < 47;
+        var due = u.loadCheckedAt ? LOAD_CYCLE - diffDays(u.loadCheckedAt, today) : null;
+        var tags = '';
+        if (loadWarn) tags += '<i class="bat">배터리 주의</i>';
+        if (due != null && due < 0) tags += '<i class="ov">2달 점검 초과</i>';
+        else if (due != null && due <= 14) tags += '<i class="soon">2달 점검 D-' + due + '</i>';
+        if (!tags) tags = '<i class="ok">정상</i>';
+        uout.push('<div class="du-row' + (loadWarn ? ' warn' : stale ? ' stale' : '') + '">'
+          + '<div class="du-id"><div class="du-idline"><i class="pw-badge ev">전동</i><b>' + esc(u.code || u.id) + '</b></div><span>' + esc(u.model || '지게차') + '</span></div>'
+          + '<div class="du-last"><span>마지막 방문</span><b class="' + (stale ? 'stale' : '') + '">' + (u.lastVisit ? kstMD(parseISO(u.lastVisit)) + ' · ' + ud + '일' : '-') + '</b></div>'
+          + '<div class="du-load"><span>부하전압</span><b class="' + (loadWarn ? 'warn' : '') + '">' + (u.loadV != null ? fmt1(u.loadV) + 'V' : '—') + '</b></div>'
+          + '<div class="du-tag">' + tags + '</div>'
+          + '</div>');
+      }
     });
     if (!uout.length) uout.push('<div class="du-row"><div class="du-id"><b>등록된 장비 없음</b></div></div>');
     $('drUnitList').innerHTML = uout.join('');
@@ -941,7 +1457,7 @@
     if (state.mode === 'csv') cs.textContent = state.sites.length + '개 업체 · ' + compute().totalUnits + '대 주소록 반영 중 · "샘플로 초기화"로 되돌릴 수 있습니다';
     else if (state.mode === 'field') cs.textContent = '현장 앱 기록 ' + state.sites.length + '개 업체 반영 중';
     else if (state.mode === 'supabase') cs.textContent = 'Supabase 실시간 데이터 표시 중 · 아래에서 주소록을 올리면 주소록 모드로 전환됩니다';
-    else { cs.textContent = '아직 불러온 주소록 없음 · 현재 로컬 데모 샘플 (가상 34개 업체 · 320대)'; cs.className = 'md-status'; }
+    else { cs.textContent = '아직 불러온 주소록 없음 · 현재 로컬 데모 샘플 (가상 45개 업체 · 440대 · 전동 364 · 엔진 76)'; cs.className = 'md-status'; }
     setModeBadge();
   }
   function setCsvStatus(txt, cls) { var e = $('csvStatus'); e.textContent = txt; e.className = 'md-status' + (cls ? ' ' + cls : ''); }
@@ -990,7 +1506,12 @@
     phone: ['전화번호', '전화', '연락처', 'tel', 'phone', 'phone_number'],
     memo: ['메모', '비고', 'note', 'memo'],
     lat: ['위도', 'lat', 'latitude'],
-    lng: ['경도', 'lng', 'lon', 'longitude']
+    lng: ['경도', 'lng', 'lon', 'longitude'],
+    power: ['기종', '유형', '구분', '동력', '기종유형', '기종/유형', '파워', 'power', 'type', 'fuel_type', 'fueltype', 'enginetype', 'engine_type'],
+    fuel: ['연료', '연료종류', 'fuel', '연료유형'],
+    insp: ['검사일', '정기검사일', '검사만료일', '검사유효기간', '검사만료', 'inspection_date', 'inspectiondate', 'inspection', 'inspdate'],
+    plate: ['번호판', '등록번호', '차량번호', '등록번호판', 'plate_no', 'plateno', 'plate'],
+    hour: ['가동시간', '가동시간계', '시간계', 'hour_meter', 'hourmeter', 'hours', 'hmr']
   };
   function normHeader(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
   function mapColumns(header) {
@@ -1004,7 +1525,7 @@
     });
     // 별칭이 하나도 안 맞으면 헤더 없는 표로 보고 기본 순서로 간주
     if (idx.name < 0 && idx.addr < 0 && idx.region < 0 && idx.units < 0) {
-      return { name: 0, addr: 1, region: 2, units: 3, last: 4, phone: 5, memo: 6, lat: 7, lng: 8, headerless: true };
+      return { name: 0, addr: 1, region: 2, units: 3, last: 4, phone: 5, memo: 6, lat: 7, lng: 8, power: -1, fuel: -1, insp: -1, plate: -1, hour: -1, headerless: true };
     }
     return idx;
   }
@@ -1039,10 +1560,17 @@
       var memo = cols.memo >= 0 ? (r[cols.memo] || '').trim() : '';
       var lat = cols.lat >= 0 ? parseFloat(String(r[cols.lat] || '').replace(',', '.')) : NaN;
       var lng = cols.lng >= 0 ? parseFloat(String(r[cols.lng] || '').replace(',', '.')) : NaN;
+      // 기종(전동/엔진) · 검사일 · 번호판 · 가동시간 (선택 컬럼, 없으면 전동)
+      var powerRaw = (cols.power >= 0 ? String(r[cols.power] || '') : '') + ' ' + (cols.fuel >= 0 ? String(r[cols.fuel] || '') : '');
+      var isEng = /엔진|디젤|lpg|가솔린|diesel|engine|\beng\b/i.test(powerRaw);
+      var fuelF = /lpg|엘피지/i.test(powerRaw) ? 'LPG' : (/디젤|diesel/i.test(powerRaw) ? '디젤' : null);
+      var inspDate = cols.insp >= 0 ? parseDateLoose(r[cols.insp]) : null;
+      var plateNo = cols.plate >= 0 ? (r[cols.plate] || '').trim() : '';
+      var hourRaw = cols.hour >= 0 ? parseFloat(String(r[cols.hour] || '').replace(/[^\d.]/g, '')) : NaN;
       var dKey = matchDistrict(region + ' ' + addr) || 'other';
       var pos;
       if (isFinite(lat) && isFinite(lng) && lat > 33 && lat < 39 && lng > 124 && lng < 132) pos = projectLatLng(lat, lng);
-      else pos = placeInDistrict(dKey === 'other' ? 'daegu' : dKey, distCount[dKey] || 0, name);
+      else pos = placeInDistrict(dKey, distCount[dKey] || 0, name);
       var dIdx = distCount[dKey] || 0;
       distCount[dKey] = dIdx + 1;
       var baseId = name; while (seen[baseId]) baseId += '_';
@@ -1054,27 +1582,26 @@
         x: pos.x, y: pos.y, primary: false, lx: null, ly: 38, labelAbove: dIdx % 2 === 1,
         stale: 0, phone: phone, addr: addr, memo: memo,
         regionLabel: region || null,
-        lastDate: lastDate
+        lastDate: lastDate,
+        eng: isEng ? unitN : 0, fuel: fuelF,
+        inspDate: inspDate || null, plateNo: plateNo || null,
+        hourBase: isFinite(hourRaw) ? hourRaw : null
       });
     });
-    if (!defs.length) throw new Error('업체명 열에서 읽을 수 있는 행이 없습니다 (헤더: 업체명, 주소, 지역, 대수, 마지막방문일, 전화번호, 메모)');
+    if (!defs.length) throw new Error('업체명 열에서 읽을 수 있는 행이 없습니다 (헤더: 업체명, 주소, 지역, 대수, 마지막방문일, 전화번호, 메모 · 선택: 위도, 경도, 기종, 검사일, 번호판)');
 
     var sites = [], visits = [];
     defs.forEach(function (def, si) {
       var uv = makeUnitsAndVisits({
-        id: def.id, name: def.name, d: def.d, units: def.units, daysAgo: def.daysAgo, stale: 0
+        id: def.id, name: def.name, d: def.d, units: def.units, daysAgo: def.daysAgo, stale: 0,
+        eng: def.eng, fuel: def.fuel, inspDate: def.inspDate, plateNo: def.plateNo, hourBase: def.hourBase
       }, si + 40, today, now);
       // 최신 방문일을 마지막방문일 원본 날짜로 고정
       if (def.lastDate) {
         for (var k = 0; k < 5; k++) {
           var v = uv.visits[k];
-          var t = parseISO(v.at) - (k * 0);
-          // 가장 최근 방문(k=0)을 마지막방문일 09:00 KST로
           if (k === 0) v.at = def.lastDate + 'T09:00';
-          else {
-            var newDate = addDays(def.lastDate, -(28 + (si % 5)) * k);
-            v.at = newDate + 'T09:00';
-          }
+          else v.at = addDays(def.lastDate, -(28 + (si % 5)) * k) + 'T09:00';
         }
       }
       var site = {
@@ -1099,7 +1626,7 @@
   function applyCsvText(text, filename) {
     var rows = parseDelimited(text);
     var built = buildSitesFromRows(rows, filename);
-    state = { version: 1, mode: 'csv', updatedAt: Date.now(), sites: built.sites, visits: built.visits };
+    state = { version: 2, mode: 'csv', updatedAt: Date.now(), sites: built.sites, visits: built.visits };
     saveState();
     broadcast('state-changed');
     if (ui.drawerSiteId && !state.sites.some(function (s) { return s.id === ui.drawerSiteId; })) closeDrawer();
@@ -1124,13 +1651,17 @@
   function sampleCsvText() {
     var today = todayKST();
     var rows = [
-      ['업체명', '주소', '지역', '대수', '마지막방문일', '전화번호', '메모'],
-      ['예시물류', '대구 달서구 성서공단로 00', '대구 성서·달서', '8', addDays(today, -5), '053-000-0001', '샘플 행'],
-      ['예시정밀', '경북 구미시 1공단로 00', '구미', '5', addDays(today, -22), '054-000-0002', '샘플 행'],
-      ['예시냉동', '경북 칠곡군 왜관읍 00', '왜관', '4', addDays(today, -37), '054-000-0003', '샘플 행'],
-      ['예시푸드', '경북 경산시 진량읍 00', '경산 진량', '6', addDays(today, -12), '053-000-0004', '샘플 행'],
-      ['예시제지', '경북 영천시 공단로 00', '영천', '3', addDays(today, -47), '054-000-0005', '샘플 행'],
-      ['예시스틸', '경북 포항시 철강공단로 00', '포항', '5', addDays(today, -2), '054-000-0006', '샘플 행']
+      ['업체명', '주소', '지역', '대수', '마지막방문일', '전화번호', '메모', '위도', '경도', '기종', '검사일', '번호판'],
+      ['예시물류', '대구 달서구 성서공단로 00', '대구 성서·달서', '8', addDays(today, -5), '053-000-0001', '샘플 행', '35.84', '128.58', '전동', '', ''],
+      ['예시정밀', '경북 구미시 1공단로 00', '구미', '5', addDays(today, -22), '054-000-0002', '샘플 행', '36.12', '128.35', '전동', '', ''],
+      ['예시냉동', '경북 칠곡군 왜관읍 00', '왜관', '4', addDays(today, -37), '054-000-0003', '샘플 행', '35.95', '128.40', '전동', '', ''],
+      ['예시스틸', '경북 포항시 철강공단로 00', '포항', '5', addDays(today, -2), '054-000-0006', '샘플 행', '36.05', '129.35', '엔진', addDays(today, 20), '경북04가0001'],
+      ['예시바이오', '충북 청주시 흥덕구 오송읍 00', '오송', '6', addDays(today, -8), '043-000-0007', '샘플 행', '36.62', '127.33', '전동', '', ''],
+      ['예시수도', '서울 강서구 공항대로 00', '서울', '9', addDays(today, -6), '02-000-0008', '샘플 행', '37.555', '126.905', '전동', '', ''],
+      ['예시항만', '부산 사하구 감천항로 00', '부산', '7', addDays(today, -12), '051-000-0009', '샘플 행', '', '', '엔진', addDays(today, -5), '부산04나0002'],
+      ['예시기계', '경남 함안군 칠원읍 00', '함안', '4', addDays(today, -35), '055-000-0010', '샘플 행', '', '', '전동', '', ''],
+      ['예시조선', '경남 거제시 사등면 00', '거제', '5', addDays(today, -21), '055-000-0011', '샘플 행', '', '', '엔진', addDays(today, 45), '경남04다0003'],
+      ['예시농산', '경남 산청군 금서면 00', '산청', '3', addDays(today, -48), '055-000-0012', '샘플 행', '', '', '엔진', addDays(today, 90), '경남04라0004']
     ];
     return '\uFEFF' + rows.map(function (r) { return r.join(','); }).join('\n') + '\n';
   }
@@ -1152,7 +1683,7 @@
     broadcast('state-changed');
     if (ui.drawerSiteId) closeDrawer();
     renderAll();
-    setCsvStatus('로컬 데모 샘플로 초기화됨 · 가상 34개 업체 · 320대', 'ok');
+    setCsvStatus('로컬 데모 샘플로 초기화됨 · 가상 45개 업체 · 440대 (전동 364 · 엔진 76)', 'ok');
     updateModalStatuses();
     toast('로컬 데모 샘플로 초기화했습니다');
   }
@@ -1195,16 +1726,20 @@
       var dIdx = distCountF[dKey] || 0; distCountF[dKey] = dIdx + 1;
       var pos;
       if (typeof g.lat === 'number' && typeof g.lng === 'number' && isFinite(g.lat) && isFinite(g.lng)) pos = projectLatLng(g.lat, g.lng);
-      else pos = placeInDistrict(dKey === 'other' ? 'daegu' : dKey, dIdx, k);
+      else pos = placeInDistrict(dKey, dIdx, k);
       var cv = (visitsByCo[k] || []).slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
       var siteId = 'FA-' + pad2(idx + 1);
       var units = g.units.map(function (u) {
         var uv = (ps.visits || []).filter(function (v) { return v.unitId === u.id; }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
         var lv = null;
         for (var q = 0; q < uv.length; q++) { if (uv[q].load != null) { lv = Number(uv[q].load); break; } }
+        var isEngF = u.power === 'eng';
         return {
           id: u.id, code: u.id, model: u.model || '지게차', qr: '',
-          loadV: lv, loadCheckedAt: u.loadCheckedAt || null,
+          power: isEngF ? 'eng' : 'ev', fuel: u.fuel || null,
+          loadV: isEngF ? null : lv, loadCheckedAt: u.loadCheckedAt || null,
+          hourMeter: u.hourMeter != null ? u.hourMeter : null,
+          plateNo: u.plateNo || null, inspectDate: u.inspectDate || null,
           lastVisit: uv.length ? String(uv[0].at).slice(0, 10) : null
         };
       });
@@ -1226,7 +1761,7 @@
       });
     });
 
-    state = { version: 1, mode: 'field', updatedAt: now, sites: sites, visits: visits };
+    state = { version: 2, mode: 'field', updatedAt: now, sites: sites, visits: visits };
     saveState();
     broadcast('state-changed');
     renderAll();
@@ -1303,20 +1838,27 @@
       var dIdx = distCountS[dKey] || 0; distCountS[dKey] = dIdx + 1;
       var pos;
       if (typeof r.lat === 'number' && typeof r.lng === 'number' && isFinite(r.lat) && isFinite(r.lng)) pos = projectLatLng(r.lat, r.lng);
-      else pos = placeInDistrict(dKey === 'other' ? 'daegu' : dKey, dIdx, String(r.name) + (r.id || ''));
+      else pos = placeInDistrict(dKey, dIdx, String(r.name) + (r.id || ''));
       var eqs = eqBySite[r.id] || [];
       var units = eqs.map(function (e, i) {
         var ev = visByEq[e.id] || [];
         var lv = e.load_voltage != null ? Number(e.load_voltage) : (ev.length && ev[0].load != null ? ev[0].load : null);
+        var ft = String(e.fuel_type || e.power || '').trim();
+        var isEngS = /eng|diesel|lpg|디젤|엘피지|엔진/i.test(ft);
+        var fuelS = /lpg|엘피지/i.test(ft) ? 'LPG' : (isEngS ? '디젤' : null);
         return {
           id: e.id, code: e.code || ('EQ-' + pad2(i + 1)), model: e.model || '지게차', qr: e.qr_code || '',
-          loadV: lv, loadCheckedAt: e.load_checked_at || null,
+          power: isEngS ? 'eng' : 'ev', fuel: fuelS,
+          loadV: isEngS ? null : lv, loadCheckedAt: e.load_checked_at || null,
+          hourMeter: e.hour_meter != null ? Number(e.hour_meter) : null,
+          plateNo: e.plate_no || null,
+          inspectDate: e.inspection_date ? String(e.inspection_date).slice(0, 10) : null,
           lastVisit: ev.length ? kstDate(parseISO(ev[0].at)) : null
         };
       });
       if (!units.length) {
         var cnt = Math.max(0, parseInt(r.unit_count, 10) || 0);
-        for (var k = 0; k < cnt; k++) units.push({ id: r.id + '-u' + (k + 1), code: 'EQ-' + pad2(k + 1), model: '지게차', qr: '', loadV: null, loadCheckedAt: null, lastVisit: null });
+        for (var k = 0; k < cnt; k++) units.push({ id: r.id + '-u' + (k + 1), code: 'EQ-' + pad2(k + 1), model: '지게차', qr: '', power: 'ev', fuel: null, loadV: null, loadCheckedAt: null, hourMeter: null, plateNo: null, inspectDate: null, lastVisit: null });
       }
       var sv = visBySite[r.id] || [];
       if (sv.length) units.forEach(function (u) { if (!u.lastVisit) u.lastVisit = kstDate(parseISO(sv[0].at)); });
@@ -1330,7 +1872,7 @@
         units: units
       });
     });
-    state = { version: 1, mode: 'supabase', updatedAt: now, sites: sites, visits: visits };
+    state = { version: 2, mode: 'supabase', updatedAt: now, sites: sites, visits: visits };
   }
 
   function connectSupabase(silent) {
@@ -1528,8 +2070,11 @@
   function bindEvents() {
     // 지도 핀/라벨 클릭 → 드로어
     function pinClick(ev) {
-      var t = ev.target.closest ? ev.target.closest('[data-site-id]') : null;
+      var t = ev.target.closest ? ev.target.closest('[data-site-id],[data-action]') : null;
       if (!t) return;
+      var act = t.getAttribute('data-action');
+      if (act === 'to-dg') { applyMapMode('dg', true); return; }
+      if (act === 'to-nation') { applyMapMode('nation', true); return; }
       openDrawer(t.getAttribute('data-site-id'));
     }
     el.pinsLayer.addEventListener('click', pinClick);
@@ -1578,6 +2123,13 @@
       var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
       if (f) handleCsvFile(f);
     });
+    // 지도 범위 세그먼트(전국 ↔ 대구·경북) · 기종 필터(전체/전동/엔진)
+    document.querySelectorAll('#mapMode button').forEach(function (b) {
+      b.addEventListener('click', function () { applyMapMode(b.getAttribute('data-mode'), true); });
+    });
+    document.querySelectorAll('#pwrFilter button').forEach(function (b) {
+      b.addEventListener('click', function () { setPowerFilter(b.getAttribute('data-pwr')); });
+    });
     $('btnSampleCsv').addEventListener('click', downloadSampleCsv);
     $('btnResetDemo').addEventListener('click', resetDemo);
 
@@ -1607,6 +2159,10 @@
       kpi4Num: $('kpi4Num'), kpi4Den: $('kpi4Den'), kpi4Pct: $('kpi4Pct'), k4Arc: $('k4Arc'),
       kpi4FootL: $('kpi4FootL'), kpi4FootR: $('kpi4FootR'),
       feedList: $('feedList'),
+      mapSvg: $('mapSvg'), mapTitle: $('mapTitle'), mapSub: $('mapSub'),
+      mapScaleBar: $('mapScaleBar'), mapScaleTxt: $('mapScaleTxt'),
+      chipEvBar: $('chipEvBar'), chipEngBar: $('chipEngBar'), msPower: $('msPower'),
+      chartTotal: $('chartTotal'), kpi3Insp: $('kpi3Insp'), drPower: $('drPower'),
       queueCount: $('queueCount'), queueSub: $('queueSub'), queueCards: $('queueCards'),
       msMonth: $('msMonth'), msVisits: $('msVisits'), msCheck: $('msCheck'), msWater: $('msWater'), msWaterSub: $('msWaterSub'),
       msGap: $('msGap'),
@@ -1619,6 +2175,18 @@
     cacheEls();
     document.body.classList.toggle('admin-mode', ADMIN_MODE);
     cfg = loadCfg();
+    var savedUi = loadUi();
+    ui.mapMode = savedUi.mapMode;
+    ui.powerFilter = savedUi.powerFilter;
+    if (el.mapSvg) {
+      el.mapSvg.classList.toggle('m-nation', ui.mapMode === 'nation');
+      el.mapSvg.classList.toggle('m-dg', ui.mapMode === 'dg');
+      el.mapSvg.setAttribute('viewBox', MAP_VIEWS[ui.mapMode].vb.join(' '));
+      curVB = MAP_VIEWS[ui.mapMode].vb.slice();
+    }
+    if (el.mapTitle) el.mapTitle.textContent = MAP_VIEWS[ui.mapMode].label;
+    document.querySelectorAll('#mapMode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === ui.mapMode); });
+    document.querySelectorAll('#pwrFilter button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-pwr') === ui.powerFilter); });
     activeEngine();
     fitStage();
     bindEvents();
@@ -1639,7 +2207,7 @@
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용)
     window.__forkcareTV = {
-      version: '1.1',
+      version: '1.2',
       adminMode: ADMIN_MODE,
       readOnly: true,
       getState: function () { return state; },
@@ -1649,7 +2217,11 @@
       applyCsvText: applyCsvText,
       resetDemo: resetDemo,
       broadcastChannel: CH_NAME,
-      importFieldApp: importFieldApp
+      importFieldApp: importFieldApp,
+      setMapMode: applyMapMode,
+      setPowerFilter: setPowerFilter,
+      getUi: function () { return { mapMode: ui.mapMode, powerFilter: ui.powerFilter, viewBox: curVB.slice() }; },
+      mapViews: MAP_VIEWS
     };
   }
 

@@ -565,3 +565,130 @@
   .toast.show{opacity:1;transform:translate(-50%,0)}
   .toast.warn{border-color:rgba(245,158,11,.6);color:#FCD34D}
   .toast.err{border-color:rgba(239,68,68,.65);color:#FCA5A5}
+
+  /* ═══════════════════════════════════════════════════════════
+     v1.2 — 전국 지도(전국 ↔ 대구·경북) · 기종 필터(전체/전동/엔진) · 엔진차
+     ═══════════════════════════════════════════════════════════ */
+
+  /* ── 지도 패널 헤더 : 범례 + 기종 필터 + 지도 범위 세그먼트 ── */
+  .ph-right{display:flex;align-items:center;gap:9px;flex:none}
+  .legend{gap:9px}
+  .legend span{font-size:12.5px;gap:5px}
+  .legend .lg{width:10px;height:10px}
+  .seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:rgba(148,163,184,.09);border:1px solid rgba(148,163,184,.24);flex:none}
+  .seg button{font-family:inherit;font-size:12.5px;font-weight:800;color:#94A3B8;background:transparent;border:0;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap;letter-spacing:-.1px;line-height:1.25;transition:background .15s,color .15s}
+  .seg button:hover{color:#E2E8F0}
+  .seg button.on{background:linear-gradient(180deg,#3B82F6,#2563EB);color:#FFFFFF;box-shadow:0 2px 8px rgba(37,99,235,.45)}
+  .seg.pwr button.on[data-pwr="ev"]{background:linear-gradient(180deg,#22C55E,#16A34A);box-shadow:0 2px 8px rgba(22,163,74,.42);color:#052E16}
+  .seg.pwr button.on[data-pwr="eng"]{background:linear-gradient(180deg,#FBBF24,#F59E0B);box-shadow:0 2px 8px rgba(217,119,6,.45);color:#1F1500}
+
+  /* ── 지도 SVG : 모드 전환 ── */
+  .map-svg.m-dg .only-nation{display:none}
+  .map-svg.m-nation .only-dg{display:none}
+  .map-svg text{font-family:'Pretendard',sans-serif}
+  .map-svg .land-glow{fill:none;stroke:#3B82F6;stroke-opacity:.4;stroke-width:8;stroke-linejoin:round;filter:url(#landGlowN)}
+  .map-svg.m-dg .land-glow{stroke-width:2;stroke-opacity:.3;filter:url(#landGlowD)}
+  .map-svg .land-fill{fill:url(#land);stroke:#6FA0FF;stroke-width:1.5;stroke-opacity:.85;stroke-linejoin:round}
+  .map-svg.m-dg .land-fill{fill:#0F1C34;stroke-width:.42;stroke-opacity:.6}
+  .map-svg .land-dots{fill:url(#dotsN)}
+  .map-svg.m-dg .land-dots{fill:url(#dotsD);opacity:.45}
+  .map-svg .graticule line{stroke:#6FA0FF;stroke-opacity:.08;stroke-width:.35;stroke-dasharray:2 3}
+  .map-svg .prov-lines path{fill:none;stroke:#6FA0FF;stroke-opacity:.17;stroke-width:.45}
+  .map-svg .dg-nation-hi path{fill:#3B82F6;fill-opacity:.15;stroke:#60A5FA;stroke-opacity:.62;stroke-width:1.15}
+  .map-svg .dg-region{fill:url(#landDg);stroke:#6FA0FF;stroke-width:.5;stroke-opacity:.9;stroke-linejoin:round}
+  .map-svg .dg-region-dots{fill:url(#dotsD)}
+  .map-svg .dg-district path{fill:none;stroke:#6FA0FF;stroke-opacity:.17;stroke-width:.33;stroke-dasharray:.65 1.3}
+  .map-svg .dg-river path{fill:none;stroke:#38BDF8;stroke-opacity:.22;stroke-width:.85;stroke-linecap:round}
+  .map-svg .dg-daegu{fill:#1B3158;fill-opacity:.55;stroke:#60A5FA;stroke-opacity:.55;stroke-width:.45;stroke-dasharray:1.5 1.1}
+
+  /* 지명 라벨 */
+  .map-svg .lbl-major{font-size:15px;font-weight:800;fill:#C6D8F2;letter-spacing:.3px}
+  .map-svg .lbl-bg{font-size:11.5px;font-weight:600;fill:#5B7499;letter-spacing:.8px}
+  .map-svg .lbl-sea{font-size:17px;font-weight:700;fill:#2C58A8;letter-spacing:6px;opacity:.72}
+  .map-svg.m-dg .lbl-bg{font-size:4.5px;letter-spacing:.3px;fill:#5E7699}
+  .map-svg.m-dg .lbl-nb{font-size:4.1px;font-weight:700;fill:#30486B;letter-spacing:1.1px}
+  .map-svg.m-dg .lbl-sea-dg{font-size:5px;font-weight:700;fill:#2A55A8}
+
+  /* 전국 모드 허브 핀 라벨(필) */
+  .hub-pill{cursor:pointer;outline:none}
+  .hub-pill .pill-rect{filter:url(#pillShadow)}
+  .hub-pill .np-name{font-size:12.4px;font-weight:800;fill:#F1F5F9;letter-spacing:-.1px}
+  .hub-pill .np-meta{font-size:9.8px;font-weight:800}
+  .hub-pill:hover .pill-rect{stroke-width:2.6}
+  .hub-pill:focus-visible .pill-rect{stroke:#FFFFFF;stroke-width:2.6}
+  .hub-pill.cluster .np-name{fill:#DBEAFE}
+  .hub-pill.plain{cursor:default}
+
+  /* 지도 오버레이 : 나침반 · 스케일바 */
+  .map-compass{position:absolute;right:12px;top:10px;width:44px;height:44px;pointer-events:none;opacity:.95}
+  .map-compass svg{width:100%;height:100%;display:block}
+  .comp-t{font-family:'JBMono';font-size:11px;font-weight:800;fill:#60A5FA}
+  .map-scale{position:absolute;right:14px;bottom:11px;display:flex;align-items:center;gap:6px;pointer-events:none}
+  .map-scale i{display:block;height:6px;border-left:1.6px solid #5B7BA8;border-right:1.6px solid #5B7BA8;border-bottom:1.6px solid #5B7BA8;width:102px;transition:width .25s ease}
+  .map-scale span{font-family:'JBMono';font-size:11px;font-weight:700;color:#5F7CA6;letter-spacing:.2px}
+
+  /* ── 헤더 관리 대수 칩 : 전동·엔진 비율 ── */
+  .chip{position:relative}
+  .chip-split{display:flex;height:4px;border-radius:3px;overflow:hidden;margin-top:3px;background:rgba(148,163,184,.16);width:100%}
+  .chip-split i{display:block;height:100%}
+  .chip-split i.ev{background:linear-gradient(90deg,#16A34A,#4ADE80)}
+  .chip-split i.eng{background:linear-gradient(90deg,#D97706,#FBBF24)}
+
+  /* ── 지역별 주기 진행률 : 6개 권역 + 합계 ── */
+  .chart-head b{font-size:18px}
+  .chart-head span{font-size:11.5px}
+  .chart-rows{padding:4px 0 2px}
+  .chart-rows .crow-name{overflow:visible;text-overflow:clip;font-size:17.5px;font-weight:800;letter-spacing:-.3px}
+  .crow-pct{font-size:22px;width:52px}
+  .crow-bar-row{display:flex;align-items:center;gap:7px;margin-top:5px}
+  .crow-bar-row .crow-bar{flex:1;margin-top:0;height:11px}
+  .crow-cnt{flex:none;font-size:10.5px;font-weight:700;color:#7C8BA3;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .chart-total{flex:none;display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:9px;background:rgba(59,130,246,.1);border:1px solid rgba(96,165,250,.3);margin-top:2px}
+  .chart-total b{font-size:13px;font-weight:800;color:#DBEAFE;white-space:nowrap}
+  .chart-total span{font-size:11px;font-weight:700;color:#93C5FD;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .chart-note{margin-top:5px}
+
+  /* ── 드로어 : 기종 요약 · 엔진 장비 카드 ── */
+  .dr-power{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;align-items:center}
+  .pw-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .pw-pill.ev{color:#86EFAC;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.4)}
+  .pw-pill.eng{color:#FCD34D;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45)}
+  .pw-pill.insp-over{color:#FCA5A5;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.52)}
+  .pw-pill.insp-soon{color:#FCD34D;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45)}
+  .pw-pill.insp-ok{color:#86EFAC;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.32)}
+
+  .pw-badge{font-style:normal;font-size:10px;font-weight:800;padding:1px 5px;border-radius:5px;letter-spacing:.2px;line-height:1.3;white-space:nowrap}
+  .pw-badge.ev{color:#86EFAC;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.4)}
+  .pw-badge.eng{color:#1A1300;background:linear-gradient(180deg,#FBBF24,#F59E0B);border:1px solid #FDE68A}
+  .du-idline{display:flex;align-items:center;gap:5px}
+  .du-idline b{font-family:'JBMono';font-size:13.5px;font-weight:800;color:#E2E8F0;white-space:nowrap}
+
+  .du-row.eng{display:flex;flex-direction:column;gap:6px;align-items:stretch;padding:9px 11px;border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.045)}
+  .du-row.eng.warn{border-color:rgba(245,158,11,.55)}
+  .du-row.eng.stale{border-color:rgba(239,68,68,.42)}
+  .du-top{display:flex;align-items:center;gap:6px;min-width:0}
+  .du-top .du-code{font-family:'JBMono';font-size:13.5px;font-weight:800;color:#F1F5F9;white-space:nowrap}
+  .du-top .du-model{flex:1;min-width:0;font-size:11.5px;font-weight:600;color:#A5B6D0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .insp-badge{flex:none;font-size:11px;font-weight:800;padding:2px 8px;border-radius:7px;white-space:nowrap}
+  .insp-badge b{font-family:'JBMono';margin-left:3px}
+  .insp-badge.over{color:#FCA5A5;background:rgba(239,68,68,.16);border:1px solid rgba(239,68,68,.6)}
+  .insp-badge.soon{color:#FCD34D;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.52)}
+  .insp-badge.ok{color:#86EFAC;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.34)}
+  .du-mid{display:flex;align-items:center;gap:13px;min-width:0;flex-wrap:wrap}
+  .plate{display:inline-flex;align-items:center;gap:4px;font-family:'JBMono';font-size:12.5px;font-weight:800;letter-spacing:.5px;padding:1px 7px 1px 5px;border-radius:4px;background:linear-gradient(180deg,#FDE047,#FACC15);color:#151004;border:1.5px solid #FEF9C3;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.4);white-space:nowrap;flex:none}
+  .plate em{font-style:normal;font-family:'Pretendard';font-size:9.5px;font-weight:800;color:#3F3200;letter-spacing:.2px}
+  .du-kv{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
+  .du-kv em{font-style:normal;font-size:10.5px;font-weight:700;color:#7C8BA3}
+  .du-kv b{font-family:'JBMono';font-size:12.5px;font-weight:800;color:#CBD5E1}
+  .du-kv b.hr{color:#FCD34D}
+  .du-eng-line{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;font-size:11px;font-weight:600;color:#94A3B8}
+  .du-eng-line span{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
+  .du-eng-line span i{font-style:normal;font-size:10px;font-weight:700;color:#6C7F9C}
+  .du-eng-line span b{font-size:11px;font-weight:800;color:#FCD34D}
+  .du-eng-line span b.n{color:#86EFAC}
+
+  /* 드로어 방문 이력 : 엔진 점검 줄 */
+  .dv-eng-line{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px 8px;padding-top:5px;margin-top:1px;border-top:1px dashed rgba(245,158,11,.28);font-size:11px;font-weight:600;color:#A8B8D0}
+  .dv-eng-line b{color:#FCD34D;font-weight:800}
+  .dv-eng-line .eh{font-family:'JBMono';color:#FCD34D;font-weight:800}
+  .dv-water.zero{color:#94A3B8;background:rgba(148,163,184,.1);border-color:rgba(148,163,184,.3)}

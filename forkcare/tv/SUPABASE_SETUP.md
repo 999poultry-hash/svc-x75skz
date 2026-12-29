@@ -62,6 +62,7 @@
   - `region` 은 지도 구역과 자동 매칭된다: `대구 성서·달서`, `구미`, `경산 진량`, `왜관`, `포항`, `영천`, `김천`, `안동`
   - (그 밖의 지역명을 쓰면 `기타 지역`으로 묶이고, lat·lng를 넣으면 그 좌표에 찍힌다)
 - `equipment`: site_id(어느 업체) / code(호기) / model(모델) / qr_code / load_voltage(최근 부하전압) / load_checked_at(2달 점검일)
+  - v1.2 선택 컬럼(엔진차): `fuel_type`('electric' 전동 · 'diesel'/'lpg'/'engine' 엔진) · `plate_no`(건설기계 번호판) · `inspection_date`(엔진 정기검사 만료일) · `hour_meter`(가동시간 hr) — 기존 DB에도 `alter table ... add column if not exists`로 자동 추가됩니다.
 - `visits`: site_id / equipment_id / visited_at(방문 시각) / water_l(보충 L) / base_voltage / load_voltage / tire / grease / photo_url / engineer / note
 
 **SQL 로 넣기 — SQL Editor 에서 실행**
