@@ -1590,8 +1590,9 @@ const ac = {
 };
 let flightTime = 0;
 let titleT = 0, selectT = 0, showcaseRot = 0, showcaseDrag = 0, dragging = false, lastPX = 0;
-/* free-look (drag the empty sky to orbit / turn your head; eases back after 1.5 s hands-off) */
-const look = { yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0, lastMove: 0, lastTap: 0 };
+/* free-look (drag the empty sky to orbit / turn your head; eases back after 2.2 s hands-off)
+   src: 'pointer' (mouse·pen) | 'touch' (finger) — see DRAG INPUT section */
+const look = { yaw: 0, pitch: 0, dragging: false, src: null, id: null, sens: 1, lastX: 0, lastY: 0, lastMove: 0, lastTap: 0 };
 let showcaseLerp = 0, prevCraft = 0;
 const camFrom = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 66 };
 let transT = 1;   // 0..1 camera transition
@@ -1684,7 +1685,7 @@ function enterTitle() {
   showModels.forEach((m, i) => m.group.visible = i === craftIdx);
   cockpitFrame.visible = false;
   selectShadow.visible = false;
-  look.yaw = 0; look.pitch = 0; look.dragging = false;
+  look.yaw = 0; look.pitch = 0; look.dragging = false; look.src = null; look.id = null;
   snapTime('day');
 }
 function enterSelect() {
@@ -1728,7 +1729,7 @@ function startFlight() {
   $('h-ring').textContent = '0';
   mode = 0; updateModeUI();
   setCockpitCraft(craftIdx);
-  look.yaw = 0; look.pitch = 0; look.dragging = false; look.lastMove = 0;
+  look.yaw = 0; look.pitch = 0; look.dragging = false; look.src = null; look.id = null; look.lastMove = 0;
   chaseInit = false;
   // camera fly-in transition from selection view to chase
   camFrom.pos.copy(camera.position); camFrom.quat.copy(camera.quaternion); camFrom.fov = camera.fov;
@@ -1751,7 +1752,7 @@ function setTime(key) { if (TIMES[key]) { curTime.key = key; document.querySelec
 function setMode(m) {
   if (m === mode) return;
   mode = m;
-  look.yaw = 0; look.pitch = 0; look.dragging = false;
+  look.yaw = 0; look.pitch = 0; look.dragging = false; look.src = null; look.id = null;
   camFrom.pos.copy(camera.position); camFrom.quat.copy(camera.quaternion); camFrom.fov = camera.fov;
   transT = 0; transDur = m === 1 ? 1.35 : 1.25;
   chaseInit = false;
@@ -1760,6 +1761,7 @@ function setMode(m) {
 function updateModeUI() {
   $('cam-label').textContent = MODE_NAMES[mode];
   const ck = mode === 1;
+  document.body.classList.toggle('ck', ck);   // cockpit mode: lift #actions above the 6-pack dashboard panel
   $('cockpit-hud').classList.add('hide');   // replaced by the analog six-pack panel in 3D
   $('cross').classList.toggle('hide', !ck);
   $('compass').classList.toggle('hide', !ck);
@@ -1868,31 +1870,90 @@ document.querySelectorAll('#s-tabs button').forEach(b => b.addEventListener('cli
 $('resume').addEventListener('click', () => togglePause(false));
 $('to-select2').addEventListener('click', () => { pauseEl.classList.add('hide'); fadeSwitch(enterSelect); });
 
-/* drag to rotate showcase (on canvas while in select) */
-canvas.addEventListener('pointerdown', (e) => { if (state === 'select') { dragging = true; lastPX = e.clientX; } });
-window.addEventListener('pointermove', (e) => { if (dragging && state === 'select') { showcaseDrag += (e.clientX - lastPX) * 0.01; lastPX = e.clientX; } });
-window.addEventListener('pointerup', () => { dragging = false; });
+/* =====================================================================
+   DRAG INPUT — 쇼케이스 턴테이블 회전 / 비행 자유 시점(free-look)
+   · 마우스·펜   : Pointer Events (window 레벨)
+   · 손가락 터치 : Touch Events (passive:false + preventDefault)
+     → Android WebView/Chrome 이 스크롤·풀투리프레시 제스처로 가져가
+       pointercancel 을 쏘아도 끊기지 않는다. HUD 컨트롤(버튼·조이스틱·쓰로틀)만 제외.
+   ===================================================================== */
+const CONTROL_SEL = 'button, #stick, #throttle, #time-seg, #actions, .hud-tr, #pause, #title, #select, input, a';
+function isControlTarget(t) { return !!(t && t.closest && t.closest(CONTROL_SEL)); }
+function canFreeLook(target) { return state === 'play' && mode !== 2 && !isControlTarget(target); }
 
-/* free-look: drag the empty sky area while flying (HUD controls keep their own pointers) */
-canvas.addEventListener('pointerdown', (e) => {
-  if (state !== 'play' || mode === 2) return;
+function lookStart(x, y, src, id, sens) {
   const now = performance.now();
   if (now - look.lastTap < 320) { look.yaw = 0; look.pitch = 0; look.lastMove = 0; look.lastTap = 0; } // double-tap = recenter
   else look.lastTap = now;
-  look.dragging = true; look.lastX = e.clientX; look.lastY = e.clientY; look.lastMove = now;
-  try { canvas.setPointerCapture(e.pointerId); } catch (_) { }
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!look.dragging) return;
-  const dx = e.clientX - look.lastX, dy = e.clientY - look.lastY;
-  look.lastX = e.clientX; look.lastY = e.clientY;
-  look.yaw = clamp(look.yaw - dx * 0.0052, -1.9, 1.9);
-  look.pitch = clamp(look.pitch - dy * 0.0042, -1.0, 1.0);
+  look.dragging = true; look.src = src; look.id = id; look.sens = sens;
+  look.lastX = x; look.lastY = y; look.lastMove = now;
+}
+function lookMove(x, y) {
+  const dx = x - look.lastX, dy = y - look.lastY;
+  look.lastX = x; look.lastY = y;
+  const k = look.sens || 1;
+  look.yaw = clamp(look.yaw - dx * 0.0052 * k, -1.95, 1.95);
+  look.pitch = clamp(look.pitch - dy * 0.0042 * k, -1.0, 1.0);
   look.lastMove = performance.now();
+}
+function lookEnd() {
+  if (look.dragging) { look.dragging = false; look.src = null; look.id = null; look.lastMove = performance.now(); }
+}
+
+/* --- 마우스 / 펜: Pointer Events --- */
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;                 // 손가락은 아래 Touch Events 경로에서 처리
+  if (state === 'select') { if (!isControlTarget(e.target)) { dragging = true; lastPX = e.clientX; } return; }
+  if (!canFreeLook(e.target) || look.dragging) return;
+  lookStart(e.clientX, e.clientY, 'pointer', e.pointerId, 1);
+  try { e.target.setPointerCapture && e.target.setPointerCapture(e.pointerId); } catch (_) { }
 });
-const lookEnd = () => { if (look.dragging) { look.dragging = false; look.lastMove = performance.now(); } };
-canvas.addEventListener('pointerup', lookEnd);
-canvas.addEventListener('pointercancel', lookEnd);
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  if (dragging && state === 'select') { showcaseDrag += (e.clientX - lastPX) * 0.01; lastPX = e.clientX; return; }
+  if (look.src === 'pointer' && e.pointerId === look.id) lookMove(e.clientX, e.clientY);
+});
+const ptrEnd = (e) => {
+  if (e.pointerType === 'touch') return;
+  if (dragging) dragging = false;
+  if (look.src === 'pointer' && (look.id === null || e.pointerId === look.id)) lookEnd();
+};
+window.addEventListener('pointerup', ptrEnd);
+window.addEventListener('pointercancel', ptrEnd);
+
+/* --- 손가락 터치: Touch Events (제스처 가로채기 차단 + pointercancel과 무관하게 동작) --- */
+let showTouchId = null, showTouchX = 0;
+window.addEventListener('touchstart', (e) => {
+  const t = e.changedTouches && e.changedTouches[0]; if (!t) return;
+  if (state === 'select') {
+    if (e.target === canvas) { showTouchId = t.identifier; showTouchX = t.clientX; if (e.cancelable) e.preventDefault(); }
+    return;
+  }
+  if (state !== 'play' || mode === 2) return;
+  if (isControlTarget(e.target)) return;                 // 조이스틱·쓰로틀·버튼은 각자 처리
+  if (look.dragging) return;                             // 이미 다른 손가락으로 드래그 중
+  lookStart(t.clientX, t.clientY, 'touch', t.identifier, 1.45);
+  if (e.cancelable) e.preventDefault();                  // 스크롤·풀투리프레시·더블탭 줌 가로채기 방지
+}, { passive: false });
+window.addEventListener('touchmove', (e) => {
+  if (state === 'select' && showTouchId !== null) {
+    for (const t of e.changedTouches) if (t.identifier === showTouchId) { showcaseDrag += (t.clientX - showTouchX) * 0.01; showTouchX = t.clientX; }
+    if (e.cancelable) e.preventDefault();
+    return;
+  }
+  if (look.src !== 'touch') return;
+  let hit = false;
+  for (const t of e.changedTouches) if (t.identifier === look.id) { lookMove(t.clientX, t.clientY); hit = true; }
+  if (hit && e.cancelable) e.preventDefault();
+}, { passive: false });
+const touchEnd = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === showTouchId) showTouchId = null;
+    if (look.src === 'touch' && t.identifier === look.id) lookEnd();
+  }
+};
+window.addEventListener('touchend', touchEnd, { passive: true });
+window.addEventListener('touchcancel', touchEnd, { passive: true });
 
 /* =====================================================================
    FLIGHT UPDATE
@@ -2100,8 +2161,8 @@ function updateCamera(dt) {
 
   if (state !== 'play') return; // paused: keep camera
 
-  // free-look auto recenter 1.5 s after the finger leaves the screen
-  if (!look.dragging && (Math.abs(look.yaw) > 0.0004 || Math.abs(look.pitch) > 0.0004) && performance.now() - look.lastMove > 1500) {
+  // free-look auto recenter 2.2 s after the finger leaves the screen
+  if (!look.dragging && (Math.abs(look.yaw) > 0.0004 || Math.abs(look.pitch) > 0.0004) && performance.now() - look.lastMove > 2200) {
     const k = 1 - Math.exp(-dt * 4.0);
     look.yaw = lerp(look.yaw, 0, k); look.pitch = lerp(look.pitch, 0, k);
   }
@@ -2228,7 +2289,7 @@ enterTitle();
 
 /* ---------------- debug / capture API ---------------- */
 window.__kf = {
-  state: () => ({ state, mode, time: curTime.key, craft: craftIdx, pos: ac.pos.toArray().map(v => Math.round(v)), speed: Math.round(ac.speed), rings: ac.rings, fov: Math.round(camera.fov), pitch: +ac.pitch.toFixed(3), yaw: +ac.yaw.toFixed(3), roll: +ac.roll.toFixed(3), thr: +ac.throttle.toFixed(2), boost: +ac.boost.toFixed(2), alt: Math.round(ac.pos.y) }),
+  state: () => ({ state, mode, time: curTime.key, craft: craftIdx, pos: ac.pos.toArray().map(v => Math.round(v)), speed: Math.round(ac.speed), rings: ac.rings, fov: Math.round(camera.fov), pitch: +ac.pitch.toFixed(3), yaw: +ac.yaw.toFixed(3), roll: +ac.roll.toFixed(3), thr: +ac.throttle.toFixed(2), boost: +ac.boost.toFixed(2), alt: Math.round(ac.pos.y), trans: +transT.toFixed(2) }),
   toTitle: enterTitle, toSelect: enterSelect, takeoff: startFlight, setTime, selectCraft, setMode, cycleCraft, togglePause,
   snapTime,
   setTitleT: (v) => { titleT = v; },
@@ -2248,6 +2309,7 @@ window.__kf = {
     camera.quaternion.setFromRotationMatrix(_m1); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   },
   rotateShow: (r) => { showcaseDrag = r; },
-  look: () => ({ yaw: +look.yaw.toFixed(3), pitch: +look.pitch.toFixed(3), dragging: look.dragging }),
+  look: () => ({ yaw: +look.yaw.toFixed(3), pitch: +look.pitch.toFixed(3), dragging: look.dragging, src: look.src }),
+  show: () => ({ rot: +showcaseRot.toFixed(3), drag: +showcaseDrag.toFixed(3) }),
   dbg: { scene, water, terrain, cloudMesh, camera, renderer, rings },
 };

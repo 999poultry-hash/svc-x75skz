@@ -17,7 +17,7 @@
   --line: rgba(255,255,255,.18);
 }
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-html,body{ margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#081326; }
+html,body{ margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#081326; touch-action:none; overscroll-behavior:none; -webkit-user-select:none; user-select:none; }
 body{
   font-family:'Pretendard','Noto Sans KR',-apple-system,BlinkMacSystemFont,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
   color:#fff; user-select:none; -webkit-user-select:none; touch-action:none; overscroll-behavior:none;
@@ -25,7 +25,7 @@ body{
 }
 button{ font-family:inherit; color:inherit; cursor:pointer; border:none; background:none; }
 .hide{ display:none !important; }
-#c{ position:fixed; inset:0; width:100%; height:100%; display:block; }
+#c{ position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; -webkit-user-drag:none; user-select:none; }
 .glass{
   background:var(--glass); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
   border:1px solid var(--line); box-shadow:0 6px 24px rgba(0,0,0,.25);
@@ -39,8 +39,11 @@ button{ font-family:inherit; color:inherit; cursor:pointer; border:none; backgro
 #fade.on{ opacity:1; }
 
 /* ================= HUD ================= */
-#hud{ position:fixed; inset:0; z-index:10; pointer-events:none; }
-#hud > *{ pointer-events:auto; }
+/* HUD: everything is click-through except the real controls (buttons, joystick, throttle).
+   Previously every HUD child was pointer-events:auto, so labels/glass panels silently ate touch drags. */
+#hud{ position:fixed; inset:0; z-index:10; pointer-events:none; touch-action:none; }
+#hud > *{ pointer-events:none; }
+#hud button, #hud #stick, #hud #throttle{ pointer-events:auto; }
 
 .hud-tl{
   position:absolute; top:calc(10px + var(--safe-t)); left:calc(12px + var(--safe-l));
@@ -94,6 +97,8 @@ button{ font-family:inherit; color:inherit; cursor:pointer; border:none; backgro
 
 /* actions */
 #actions{ position:absolute; right:calc(70px + var(--safe-r)); bottom:calc(16px + var(--safe-b)); display:flex; gap:7px; }
+/* 1인칭 조종석에서는 대시보드 6연 계기판(화면 하단 ~21%) 위로 버튼을 올려 HDG·RPM 계기를 가리지 않게 한다 */
+body.ck #actions{ bottom:calc(22vh + 12px + var(--safe-b)); }
 .ab{ font-size:12px; padding:9px 12px; border-radius:999px; font-weight:700; white-space:nowrap; }
 .ab:active, .ab.on{ background:rgba(255,211,77,.85); color:#2a1c00; }
 
@@ -348,7 +353,7 @@ button{ font-family:inherit; color:inherit; cursor:pointer; border:none; backgro
 <div id="pause" class="hide">
   <div class="p-card">
     <h2>일시정지</h2>
-    <p>↑↓ 상승·하강 (반전 없음)<br>←→ 좌우 뱅크 선회 · W/S 스로틀 · Shift 부스트 · Space 사격<br>C 시점 · T 시간대 · N 기체 교체<br>빈 화면 드래그 = 둘러보기 (1.5초 뒤 자동 복귀 · 더블탭 복귀)</p>
+    <p>↑↓ 상승·하강 (반전 없음)<br>←→ 좌우 뱅크 선회 · W/S 스로틀 · Shift 부스트 · Space 사격<br>C 시점 · T 시간대 · N 기체 교체<br>빈 화면 드래그 = 둘러보기 (2.2초 뒤 자동 복귀 · 더블탭 복귀)</p>
     <button id="resume" class="cta">계속 비행</button>
     <button id="to-select2">기종 선택으로</button>
   </div>
