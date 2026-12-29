@@ -1,4 +1,7 @@
-import * as THREE from './vendor/three.module.min.js';
+import * as THREE from './vendor/three.module.min.js?v=2.2';
+
+const KF_VERSION = '2.2';
+try { document.documentElement.dataset.kfver = KF_VERSION; } catch (_) { }
 
 /* =====================================================================
    제주 하늘 비행 · JEJU SKY FLIGHT 3D
@@ -1394,7 +1397,7 @@ const ckMat = {
       g.fillStyle = gr; g.fillRect(0, 0, w * 0.12, h * 1.5);
       g.restore();
     }),
-    transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
+    transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
   }),
 };
 
@@ -1428,7 +1431,7 @@ function drawAttitude(g, cx, cy, R) {
   g.moveTo(cx, cy - 5); g.lineTo(cx, cy + 5); g.stroke();
   g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.strokeStyle = '#20242a'; g.lineWidth = 3; g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = '700 12px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('ATT', cx, 146);
+  g.fillText('ATT', cx, 149);
 }
 
 function drawPanel() {
@@ -1453,7 +1456,8 @@ function drawPanel() {
     { label: 'HDG', frac: hdg / 360, num: String(Math.round(hdg) % 360).padStart(3, '0'), unit: '°' },
     { label: 'RPM', frac: clamp(rpm / 3200, 0, 1), num: String(Math.round(rpm)), unit: '' },
   ];
-  const R = 52, cy = 68, x0 = 150, dx = 190;
+  // v2.2: 다이얼을 텍스처에 꽉 채워(R 52→57) 얇아진 패널에서도 계기가 또렷하게 보이게
+  const R = 57, cy = 73, x0 = 150, dx = 190;
   for (let i = 0; i < 6; i++) {
     const cx = x0 + i * dx, d = dials[i];
     g.beginPath(); g.arc(cx, cy, R + 8, 0, Math.PI * 2); g.fillStyle = '#080a0d'; g.fill();
@@ -1472,26 +1476,26 @@ function drawPanel() {
     }
     // needle
     const ang = (-225 + d.frac * 270) * Math.PI / 180;
-    g.strokeStyle = '#df5a22'; g.lineWidth = 3.6; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx - Math.cos(ang) * 9, cy - Math.sin(ang) * 9); g.lineTo(cx + Math.cos(ang) * (R - 11), cy + Math.sin(ang) * (R - 11)); g.stroke();
+    g.strokeStyle = '#df5a22'; g.lineWidth = 3.8; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - Math.cos(ang) * 9, cy - Math.sin(ang) * 9); g.lineTo(cx + Math.cos(ang) * (R - 12), cy + Math.sin(ang) * (R - 12)); g.stroke();
     g.beginPath(); g.arc(cx, cy, 4.5, 0, Math.PI * 2); g.fillStyle = '#1a1d22'; g.fill();
-    // digital readout
-    g.fillStyle = '#13161b'; g.font = '700 13px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    // digital readout (v2.2: 얇아진 패널에서도 읽히게 14→18px 볼드)
+    g.fillStyle = '#13161b'; g.font = '800 18px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     g.fillText(d.num, cx, cy + R - 7);
-    g.fillStyle = 'rgba(255,255,255,0.82)'; g.font = '700 12px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(d.label, cx, 146);
+    g.fillStyle = 'rgba(255,255,255,0.82)'; g.font = '700 11px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(d.label, cx, 149);
   }
   // yoke / control column rising from the bottom center between the center gauges
   const yd = '#14171c', ye = '#2d333c';
   g.fillStyle = yd; g.strokeStyle = ye; g.lineWidth = 2;
   const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); g.stroke(); };
-  rr(611, 92, 28, 74, 8);
-  rr(592, 52, 20, 62, 9);
-  rr(638, 52, 20, 62, 9);
-  rr(596, 76, 58, 14, 5);
+  rr(614, 96, 22, 62, 7);
+  rr(604, 58, 16, 50, 8);
+  rr(630, 58, 16, 50, 8);
+  rr(607, 80, 36, 12, 5);
   g.fillStyle = 'rgba(255,255,255,0.10)';
-  g.beginPath(); g.roundRect(595, 56, 5, 46, 2); g.fill();
-  g.beginPath(); g.roundRect(641, 56, 5, 46, 2); g.fill();
+  g.beginPath(); g.roundRect(606, 61, 4, 36, 2); g.fill();
+  g.beginPath(); g.roundRect(632, 61, 4, 36, 2); g.fill();
   panelTex.needsUpdate = true;
 }
 
@@ -1504,21 +1508,25 @@ function buildCockpit() {
   const P = (fx, fy, z) => { const hh = TAN * z, hw = hh * aspect; return new THREE.Vector3(fx * hw, fy * hh, -z); };
 
   // canopy bow: slim continuous tube — low top arc + thin A-pillars hugging the screen edges
+  // v2.2 슬림화: 파이프 두께를 거의 절반으로 줄이고, 상단 아크를 화면 맨 위(fy 0.935)·양옆으로 밀어 개방감 확보
   const zF = 1.16;
   const bowFrac = [
-    [-1.06, -0.62], [-1.02, -0.10], [-0.992, 0.18], [-0.962, 0.42], [-0.90, 0.635],
-    [-0.74, 0.785], [-0.42, 0.855], [0, 0.875], [0.42, 0.855], [0.74, 0.785],
-    [0.90, 0.635], [0.962, 0.42], [0.992, 0.18], [1.02, -0.10], [1.06, -0.62],
+    [-1.10, -0.62], [-1.07, -0.10], [-1.035, 0.22], [-1.000, 0.50], [-0.945, 0.73],
+    [-0.79, 0.875], [-0.44, 0.918], [0, 0.936], [0.44, 0.918], [0.79, 0.875],
+    [0.945, 0.73], [1.000, 0.50], [1.035, 0.22], [1.07, -0.10], [1.10, -0.62],
   ];
   const bowCurve = new THREE.CatmullRomCurve3(bowFrac.map(([fx, fy]) => P(fx, fy, zF)), false, 'catmullrom', 0.35);
-  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 72, 0.0068, 6, false), ckMat.bow));
-  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 72, 0.0016, 4, false), ckMat.bowEdge));
-  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 72, 0.0090, 6, true), ckMat.bowShade)); // (open tube = subtle back shadow)
+  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 72, 0.0042, 6, false), ckMat.bow));
+  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 72, 0.0011, 4, false), ckMat.bowEdge));
+  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 72, 0.0058, 6, false), ckMat.bowShade)); // v2.2: closed=true였을 때 마지막 점→첫 점을 잇는 대각선 관이 화면을 가로질러 그어지던 것 수정(열린 관)
 
-  // low flat glareshield / dashboard (bottom ~20% of the screen)
+  // low flat glareshield / dashboard — v2.2: 화면 하단 ~15% 로 대폭 얇아진 블랙 후드
+  // 주의: 후드는 0.18 만큼 뒤로 돌출된 입체라서 화면에 보이는 윗선은 ‘뒤쪽 윗모서리’(z 1.08→1.26)다.
+  // 그래서 앞면 fy를 그만큼(×1.26/1.08) 더 내려 잡아야 화면에서 15%가 된다.
   const zD = 1.08;
   const shieldTop = [
-    [-1.45, -0.72], [-1.12, -0.572], [-0.60, -0.563], [0, -0.560], [0.60, -0.563], [1.12, -0.572], [1.45, -0.72],
+    [-1.50, -1.100], [-1.30, -1.030], [-1.00, -0.933], [-0.60, -0.852], [0, -0.817],
+    [0.60, -0.852], [1.00, -0.933], [1.30, -1.030], [1.50, -1.100],
   ];
   const shShape = new THREE.Shape();
   const p0 = P(shieldTop[0][0], shieldTop[0][1], zD);
@@ -1532,23 +1540,26 @@ function buildCockpit() {
   const hood = new THREE.Mesh(hoodGeo, ckMat.hood);
   hood.position.z = -zD;
   cockpitFrame.add(hood);
-  const rimCurve = new THREE.CatmullRomCurve3(shieldTop.map(([fx, fy]) => P(fx, fy, zD - 0.004)), false, 'catmullrom', 0.4);
-  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(rimCurve, 40, 0.0028, 4, false), ckMat.rim));
+  // rim: 후드가 화면에 보이는 윗선(뒤쪽 윗모서리)에만 얹는다 — 앞면에 그리면 얇아진 계기판을 가로질러 버린다
+  const rimCurve = new THREE.CatmullRomCurve3(shieldTop.map(([fx, fy]) => P(fx, fy, zD + 0.176)), false, 'catmullrom', 0.4);
+  cockpitFrame.add(new THREE.Mesh(new THREE.TubeGeometry(rimCurve, 40, 0.0024, 4, false), ckMat.rim));
 
   // analog six-pack instrument panel laid on the dashboard face
-  const panelH = 0.42 * TAN * zD;
+  // v2.2: 높이 0.42→0.245 (화면 높이의 ~12.5%), 후드 윗선 바로 아래에 넣어 전체 점유를 하단 15% 안쪽으로
+  const panelFy = 0.245;
+  const panelH = panelFy * TAN * zD;
   const panelW = panelH * (panelCanvas.width / panelCanvas.height);
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), panelMat);
-  panel.position.set(0, -0.558 * TAN * zD - panelH / 2, -(zD - 0.022));
+  panel.position.set(0, (-0.725 - panelFy / 2) * TAN * zD, -(zD - 0.022));
   cockpitFrame.add(panel); ck.panel = panel;
 
-  // nose cowling + spinning propeller peeking over the glareshield
+  // nose cowling + spinning propeller peeking over the glareshield — v2.2: lowered below the horizon so the centre view stays open
   const noseMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, emissive: 0xf2f4f7, emissiveIntensity: 0.32, roughness: 0.45, metalness: 0.3 });
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.40, 2.9, 22), noseMat);
-  nose.rotation.x = -Math.PI / 2; nose.position.set(0, -1.22, -3.30);
+  nose.rotation.x = -Math.PI / 2; nose.position.set(0, -1.66, -3.30);
   cockpitFrame.add(nose);
   ck.nose = nose; ck.noseMat = noseMat;
-  const propG = new THREE.Group(); propG.position.set(0, -1.22, -5.05); cockpitFrame.add(propG);
+  const propG = new THREE.Group(); propG.position.set(0, -1.66, -5.05); cockpitFrame.add(propG);
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.72, 28), new THREE.MeshBasicMaterial({ color: 0xdfe8f2, transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   propG.add(disc);
   const bladeMat = new THREE.MeshBasicMaterial({ color: 0x10151d, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, fog: false });
@@ -1558,7 +1569,7 @@ function buildCockpit() {
   spinner.rotation.x = -Math.PI / 2; spinner.position.set(0, 0, -0.22); propG.add(spinner);
   ck.prop = propG; ck.propDisc = disc; ck.spinner = spinner;
 
-  // subtle glass reflection sheet across the windshield
+  // subtle glass reflection sheet across the windshield (v2.2: dimmer so the sky reads clearer)
   const ref = new THREE.Mesh(new THREE.PlaneGeometry(2.6 * TAN * 1.30 * aspect, 2.6 * TAN * 1.30), ckMat.reflection);
   ref.position.set(0, 0, -1.30);
   cockpitFrame.add(ref); ck.ref = ref;
@@ -1590,9 +1601,9 @@ const ac = {
 };
 let flightTime = 0;
 let titleT = 0, selectT = 0, showcaseRot = 0, showcaseDrag = 0, dragging = false, lastPX = 0;
-/* free-look (drag the empty sky to orbit / turn your head; eases back after 2.2 s hands-off)
+/* free-look (drag the empty sky to orbit / turn your head; finger: holds 3.0 s, mouse: 2.2 s after release)
    src: 'pointer' (mouse·pen) | 'touch' (finger) — see DRAG INPUT section */
-const look = { yaw: 0, pitch: 0, dragging: false, src: null, id: null, sens: 1, lastX: 0, lastY: 0, lastMove: 0, lastTap: 0 };
+const look = { yaw: 0, pitch: 0, dragging: false, src: null, id: null, sens: 1, hold: 2200, lastX: 0, lastY: 0, lastMove: 0, lastTap: 0 };
 let showcaseLerp = 0, prevCraft = 0;
 const camFrom = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 66 };
 let transT = 1;   // 0..1 camera transition
@@ -1877,15 +1888,19 @@ $('to-select2').addEventListener('click', () => { pauseEl.classList.add('hide');
      → Android WebView/Chrome 이 스크롤·풀투리프레시 제스처로 가져가
        pointercancel 을 쏘아도 끊기지 않는다. HUD 컨트롤(버튼·조이스틱·쓰로틀)만 제외.
    ===================================================================== */
-const CONTROL_SEL = 'button, #stick, #throttle, #time-seg, #actions, .hud-tr, #pause, #title, #select, input, a';
+const CONTROL_SEL = 'button, a, input, #stick, #throttle';
 function isControlTarget(t) { return !!(t && t.closest && t.closest(CONTROL_SEL)); }
-function canFreeLook(target) { return state === 'play' && mode !== 2 && !isControlTarget(target); }
+/* 자유 시점 시작 조건: 비행 중(3인칭 추적·1인칭 조종석)이고, 터치가 실제 canvas에 닿은 경우뿐.
+   HUD의 상태 라벨·링정보·컴퍼스·조준선은 pointer-events:none이라 target 자체가 canvas로 빠진다.
+   (= 셋째 줄: 컨트롤(버튼·스틱·스로틀) 위에서 시작한 손가락만 제외) */
+function canFreeLook(target) { return state === 'play' && mode !== 2 && (target === canvas || !isControlTarget(target)); }
 
 function lookStart(x, y, src, id, sens) {
   const now = performance.now();
   if (now - look.lastTap < 320) { look.yaw = 0; look.pitch = 0; look.lastMove = 0; look.lastTap = 0; } // double-tap = recenter
   else look.lastTap = now;
   look.dragging = true; look.src = src; look.id = id; look.sens = sens;
+  look.hold = src === 'touch' ? 3000 : 2200;   // 손가락은 손 뗀 뒤 3초까지 시점 유지
   look.lastX = x; look.lastY = y; look.lastMove = now;
 }
 function lookMove(x, y) {
@@ -1930,9 +1945,10 @@ window.addEventListener('touchstart', (e) => {
     return;
   }
   if (state !== 'play' || mode === 2) return;
-  if (isControlTarget(e.target)) return;                 // 조이스틱·쓰로틀·버튼은 각자 처리
+  if (e.target !== canvas && isControlTarget(e.target)) return;   // 조이스틱·쓰로틀·버튼은 각자 처리
   if (look.dragging) return;                             // 이미 다른 손가락으로 드래그 중
-  lookStart(t.clientX, t.clientY, 'touch', t.identifier, 1.45);
+  // 손가락 감도 2.6x: 가로 120px 스와이프 ≈ 93° (시원하게 한 번에 돌아감)
+  lookStart(t.clientX, t.clientY, 'touch', t.identifier, 2.6);
   if (e.cancelable) e.preventDefault();                  // 스크롤·풀투리프레시·더블탭 줌 가로채기 방지
 }, { passive: false });
 window.addEventListener('touchmove', (e) => {
@@ -2071,7 +2087,7 @@ function desiredCamera(dt) {
       _v1.set(Math.sin(ly) * ce * R, Math.sin(el) * R, Math.cos(ly) * ce * R).applyQuaternion(q).add(ac.pos);
     }
     if (!chaseInit) { chasePos.copy(_v1); chaseLook.copy(ac.pos); chaseInit = true; }
-    const lag = (Math.abs(ly) + Math.abs(lp) > 0.0008) ? 7.5 : 3.4;
+    const lag = (Math.abs(ly) + Math.abs(lp) > 0.0008) ? 9.0 : 3.4;
     chasePos.lerp(_v1, 1 - Math.exp(-dt * lag));
     // never dip below the terrain while orbiting
     const floorY = terrainH(chasePos.x, chasePos.z) + 3.5;
@@ -2161,8 +2177,8 @@ function updateCamera(dt) {
 
   if (state !== 'play') return; // paused: keep camera
 
-  // free-look auto recenter 2.2 s after the finger leaves the screen
-  if (!look.dragging && (Math.abs(look.yaw) > 0.0004 || Math.abs(look.pitch) > 0.0004) && performance.now() - look.lastMove > 2200) {
+  // free-look auto recenter: 3.0 s after the finger leaves the screen (2.2 s for mouse)
+  if (!look.dragging && (Math.abs(look.yaw) > 0.0004 || Math.abs(look.pitch) > 0.0004) && performance.now() - look.lastMove > (look.hold || 2200)) {
     const k = 1 - Math.exp(-dt * 4.0);
     look.yaw = lerp(look.yaw, 0, k); look.pitch = lerp(look.pitch, 0, k);
   }
@@ -2309,7 +2325,8 @@ window.__kf = {
     camera.quaternion.setFromRotationMatrix(_m1); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   },
   rotateShow: (r) => { showcaseDrag = r; },
-  look: () => ({ yaw: +look.yaw.toFixed(3), pitch: +look.pitch.toFixed(3), dragging: look.dragging, src: look.src }),
+  look: () => ({ yaw: +look.yaw.toFixed(3), pitch: +look.pitch.toFixed(3), dragging: look.dragging, src: look.src, hold: look.hold }),
+  version: KF_VERSION,
   show: () => ({ rot: +showcaseRot.toFixed(3), drag: +showcaseDrag.toFixed(3) }),
   dbg: { scene, water, terrain, cloudMesh, camera, renderer, rings },
 };

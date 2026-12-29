@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0a1630">
-<title>제주 하늘 비행 · JEJU SKY FLIGHT 3D</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>제주 하늘 비행 · JEJU SKY FLIGHT 3D · v2.2</title>
 <style>
 :root{
   --safe-t: env(safe-area-inset-top, 0px);
@@ -97,9 +100,12 @@ button{ font-family:inherit; color:inherit; cursor:pointer; border:none; backgro
 
 /* actions */
 #actions{ position:absolute; right:calc(70px + var(--safe-r)); bottom:calc(16px + var(--safe-b)); display:flex; gap:7px; }
-/* 1인칭 조종석에서는 대시보드 6연 계기판(화면 하단 ~21%) 위로 버튼을 올려 HDG·RPM 계기를 가리지 않게 한다 */
-body.ck #actions{ bottom:calc(22vh + 12px + var(--safe-b)); }
+/* 1인칭 조종석: 대시보드가 화면 하단 ~15%로 얇아졌으니 버튼은 그 위에 컴팩트하게 — HDG·RPM 계기를 가리지 않고 화면 중앙도 절대 가리지 않는다 */
+body.ck #actions{ bottom:calc(16vh + 5px + var(--safe-b)); gap:4px; }
+body.ck .ab{ font-size:10px; padding:5px 8px; }
 .ab{ font-size:12px; padding:9px 12px; border-radius:999px; font-weight:700; white-space:nowrap; }
+.t-ver{ position:absolute; left:calc(34px + var(--safe-l)); bottom:calc(14px + var(--safe-b)); font-size:11px; font-weight:800; letter-spacing:.08em; color:rgba(255,255,255,.62); text-shadow:0 1px 6px rgba(0,0,0,.7); pointer-events:none; }
+.vbadge{ display:inline-block; font-size:10px; font-weight:800; letter-spacing:.04em; padding:2px 7px; border-radius:999px; background:rgba(255,211,77,.92); color:#2a1c00; vertical-align:middle; margin-left:6px; }
 .ab:active, .ab.on{ background:rgba(255,211,77,.85); color:#2a1c00; }
 
 #msg{
@@ -240,6 +246,9 @@ body.ck #actions{ bottom:calc(22vh + 12px + var(--safe-b)); }
   .gauge .glab span{ font-size:6px; }
   #cockpit-hud{ gap:6px; bottom:calc(6px + var(--safe-b)); }
   #compass{ top:calc(46px + var(--safe-t)); font-size:9px; }
+  .t-ver{ left:calc(18px + var(--safe-l)); bottom:calc(10px + var(--safe-b)); }
+  body.ck #actions{ bottom:calc(16vh + 4px + var(--safe-b)); gap:3px; }
+  body.ck .ab{ font-size:9px; padding:4px 7px; }
 }
 </style>
 </head>
@@ -320,13 +329,14 @@ body.ck #actions{ bottom:calc(22vh + 12px + var(--safe-b)); }
     <button id="to-select" class="cta">기종 선택 · 이륙하기 <span>✈</span></button>
     <div class="t-hint">↑↓ 상승·하강 · ←→ 뱅크 선회 · W/S 스로틀 · C 시점 · T 시간대 · N 기체 · 드래그 둘러보기</div>
   </div>
+  <div class="t-ver" id="ver">v2.2</div>
 </div>
 
 <!-- ============ SELECT (3D showcase) ============ -->
 <div id="select" class="hide">
   <div class="s-top">
     <button id="back-title" class="rb glass">‹ 뒤로</button>
-    <div class="s-head"><b>기체를 골라 이륙하세요</b><span>3D 쇼케이스 · 드래그로 돌려보기</span></div>
+    <div class="s-head"><b>기체를 골라 이륙하세요</b><span>3D 쇼케이스 · 드래그로 돌려보기 · v2.2</span></div>
   </div>
   <div class="s-bottom">
     <div class="s-tabs" id="s-tabs">
@@ -352,14 +362,15 @@ body.ck #actions{ bottom:calc(22vh + 12px + var(--safe-b)); }
 <!-- ============ PAUSE ============ -->
 <div id="pause" class="hide">
   <div class="p-card">
-    <h2>일시정지</h2>
-    <p>↑↓ 상승·하강 (반전 없음)<br>←→ 좌우 뱅크 선회 · W/S 스로틀 · Shift 부스트 · Space 사격<br>C 시점 · T 시간대 · N 기체 교체<br>빈 화면 드래그 = 둘러보기 (2.2초 뒤 자동 복귀 · 더블탭 복귀)</p>
+    <h2>일시정지 <span class="vbadge" id="ver-pause">v2.2</span></h2>
+    <p>↑↓ 상승·하강 (반전 없음)<br>←→ 좌우 뱅크 선회 · W/S 스로틀 · Shift 부스트 · Space 사격<br>C 시점 · T 시간대 · N 기체 교체<br>빈 화면 드래그 = 둘러보기 (손 떼고 3초 뒤 자동 복귀 · 더블탭 복귀)</p>
     <button id="resume" class="cta">계속 비행</button>
     <button id="to-select2">기종 선택으로</button>
   </div>
 </div>
 
 <div id="fade"></div>
-<script type="module" src="./app.js"></script>
+<!-- 캐시 방지: GitHub Pages 10분 캐시 때문에 구버전 app.js가 계속 로드되던 문제를 ?v= 쿼리로 원천 차단 (버전 올릴 때 함께 바꾼다) -->
+<script type="module" src="./app.js?v=2.2"></script>
 </body>
 </html>
