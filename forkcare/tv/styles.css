@@ -173,7 +173,8 @@
   .rag-key span{display:flex;align-items:center;gap:3px;font-size:11.5px;font-weight:700;color:#94A3B8;white-space:nowrap}
   .rag-key .lg{width:8px;height:8px}
   .rag-key em{display:none}
-  .chart-rows{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;padding:6px 0 5px}
+  .chart-rows{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:8px;padding:6px 0 5px;overflow:hidden}
+  .chart-rows .crow{flex:none}
   .crow-top{display:flex;align-items:baseline;gap:5px}
   .crow-name{font-size:19.5px;font-weight:700;color:#E2E8F0;flex:1;white-space:nowrap;letter-spacing:-.3px}
   .crow-cnt{font-size:12px;font-weight:600;color:#64748B;white-space:nowrap}
@@ -252,8 +253,8 @@
   .fh-left{display:flex;align-items:center;gap:8px}
   .fh-left h2{font-size:20px;font-weight:800;letter-spacing:-.4px;color:#F8FAFC}
   .fh-right{font-size:12.5px;font-weight:600;color:#64748B}
-  .feed-list{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between}
-  .frow{display:flex;align-items:center;gap:8px;height:48px;padding:0 10px;border-radius:10px;border-bottom:1px solid rgba(148,163,184,.1)}
+  .feed-list{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:6px;overflow:hidden}
+  .frow{display:flex;align-items:center;gap:8px;height:48px;flex:none;padding:0 10px;border-radius:10px;border-bottom:1px solid rgba(148,163,184,.1)}
   .frow:last-child{border-bottom:none}
   .frow.alert{background:rgba(239,68,68,.09);border-bottom-color:rgba(239,68,68,.18);box-shadow:inset 3px 0 0 #EF4444}
   .frow.warn{background:rgba(245,158,11,.06);border-bottom-color:rgba(245,158,11,.14)}
@@ -707,3 +708,13 @@
 .frow.fempty{justify-content:center;color:#94A3B8;font-size:13.5px;font-weight:700;text-align:center;height:auto;min-height:96px;line-height:1.5;padding:12px 16px;border:1px dashed rgba(148,163,184,.28);border-radius:10px}
 .du-row.unreg{border-style:dashed;opacity:.86}
 .du-row.unreg .du-id span{color:#94A3B8}
+
+/* ── TV v1.4 : 충전플러그 점검 (파손 P1 · 교체요망 P2) · 피드/드로어 표시 ── */
+.dv-tag b.red{color:#FCA5A5}
+.dv-tag b.amber{color:#FCD34D}
+.dv-tag span.red{color:#FCA5A5}
+.dv-tag span.amber{color:#FCD34D}
+.dv-tag span.green{color:#86EFAC}
+.qroute.qplug{color:#FDE68A;background:rgba(245,158,11,.2);border-color:rgba(245,158,11,.55)}
+.fstat.a.plug-off{color:#FCD34D}
+.chart-total{margin-top:auto}

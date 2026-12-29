@@ -33,6 +33,7 @@
   var WORK_SHORT = { '증류수 보충': '증류수', '정기점검': '정기점검', '셀·충전기': '셀·충전기', '긴급수리': '긴급수리' };
   var GREASE_PARTS = ['구동부', '엑슬', '마스트', '사이드쉬프트'];
   var TIRE_OPTS = ['양호', '주의', '교체임박'];
+  var PLUG_OPTS = ['양호', '노후', '파손', '교체요망', '교체완료'];   // 충전플러그 점검 (단일 선택 · v1.5)
   var SLOTS = [
     { k: 'all', label: '전체 사진', ill: 'ill-forklift' },
     { k: 'before', label: '작업 전', ill: 'ill-bat-before' },
@@ -485,6 +486,11 @@
     var m = String(note || '').match(/정기검사\s+(\d{4}-\d{2}-\d{2})/);
     return m ? m[1] : null;
   }
+  function parsePlugFromNote(note) {
+    var m = String(note || '').match(/충전플러그\s*(양호|노후|파손|교체요망|교체완료)/);
+    return m ? m[1] : '';
+  }
+  function plugCls(p) { return (p === '양호' || p === '교체완료') ? 'green' : p === '노후' ? 'amber' : p ? 'red' : 'blue'; }
   function parseMemoFromNote(note) {
     var m = String(note || '').match(/메모\s+(.+)$/);
     return m ? m[1].trim() : '';
@@ -566,6 +572,7 @@
         hours: eng ? eng.hours : parseHoursFromNote(note),
         tire: v.tire || null,
         grease: Array.isArray(v.grease) ? v.grease : String(v.grease || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean),
+        plug: parsePlugFromNote(note),
         qrDamaged: false, photos: [], by: v.engineer || STAFF, note: note,
         memo: parseMemoFromNote(note), serverId: v.id, server: true
       };
@@ -698,6 +705,7 @@
     } else if (visit.hours != null) {
       note += ' · ' + fmtNum(visit.hours) + 'h';
     }
+    if (visit.plug) note += ' · 충전플러그 ' + visit.plug;
     if (visit.memo) note += ' · 메모 ' + visit.memo;
     return {
       site_id: siteId,
@@ -1112,16 +1120,98 @@
     c.todayNeed = c.late + c.soon;
     return c;
   }
-  function filterList(kind, q) {
+  /* ── v1.5 : 장비 목록 시·군·구 구분 (지역 칩 + 접이식 폴더/아코디언) ── */
+  var LS_UNITS_COLLAPSED = 'forkcare.units.collapsed.v1';
+  var PROV_NAMES = '(서울특별시|서울시|서울|부산광역시|부산|대구광역시|대구|인천광역시|인천|광주광역시|광주|대전광역시|대전|울산광역시|울산|세종특별자치시|세종|경기도|경기|강원특별자치도|강원도|강원|충청북도|충북|충청남도|충남|전북특별자치도|전라북도|전북|전라남도|전남|경상북도|경북|경상남도|경남|제주특별자치도|제주도|제주)';
+  function shortProv(p) {
+    p = String(p || '');
+    var map = [['서울', '서울'], ['부산', '부산'], ['대구', '대구'], ['인천', '인천'], ['광주', '광주'], ['대전', '대전'], ['울산', '울산'], ['세종', '세종'], ['경기', '경기'], ['강원', '강원'], ['충청북', '충북'], ['충북', '충북'], ['충청남', '충남'], ['충남', '충남'], ['전북', '전북'], ['전라북', '전북'], ['전남', '전남'], ['전라남', '전남'], ['경상북', '경북'], ['경북', '경북'], ['경상남', '경남'], ['경남', '경남'], ['제주', '제주']];
+    for (var i = 0; i < map.length; i++) if (p.indexOf(map[i][0]) === 0) return map[i][1];
+    return p;
+  }
+  function parseDistrictFromAddr(addr) {
+    var t = String(addr || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    var prov = '', rest = t;
+    var m = t.match(new RegExp('^(?:' + PROV_NAMES + ')\\s*(.*)$'));
+    if (m) { prov = shortProv(m[1]); rest = String(m[2] || '').trim(); }
+    var m2 = rest.match(/^([가-힣]+?(?:시|군|구))(?:\s|$)/);
+    var city = m2 ? m2[1] : '';
+    var out = (prov ? prov + ' ' : '') + city;
+    if (city === '청주시' && /오송/.test(t)) out += '(오송)';
+    return out.trim();
+  }
+  function districtKey(u) {
+    var d = parseDistrictFromAddr(u && u.area);
+    if (d) return d;
+    var r = String((u && (u.region || u.district)) || '').trim();
+    if (r) {
+      var d2 = parseDistrictFromAddr(r);
+      return d2 || r;
+    }
+    return '기타';
+  }
+  function loadCollapsedRegions() {
+    try { var o = JSON.parse(localStorage.getItem(LS_UNITS_COLLAPSED) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; }
+  }
+  function saveCollapsedRegions() {
+    try { localStorage.setItem(LS_UNITS_COLLAPSED, JSON.stringify(ui.unitsCollapsed || {})); } catch (e) {}
+  }
+  function regionCollapsed(key) {
+    var m = ui.unitsCollapsed || {};
+    if (Object.prototype.hasOwnProperty.call(m, key)) return !!m[key];
+    return state.units.length >= 15;    // 장비가 많을 때(15대 이상)는 기본 접힘 · 적을 때는 전체 펼침
+  }
+  function regionCounts() {
+    var map = {}, keys = [];
+    state.units.forEach(function (u) {
+      var k = districtKey(u);
+      if (!map[k]) { map[k] = 0; keys.push(k); }
+      map[k]++;
+    });
+    keys.sort(function (a, b) { return (map[b] - map[a]) || a.localeCompare(b, 'ko'); });
+    return keys.map(function (k) { return { key: k, count: map[k] }; });
+  }
+  function regionGroups(items) {
+    var map = {}, keys = [];
+    items.forEach(function (x) {
+      var k = districtKey(x.u);
+      if (!map[k]) { map[k] = { key: k, items: [], late: 0 }; keys.push(k); }
+      map[k].items.push(x);
+      if (x.info.code === 'late') map[k].late++;
+    });
+    keys.sort(function (a, b) { return (map[b].items.length - map[a].items.length) || a.localeCompare(b, 'ko'); });
+    return keys.map(function (k) { return map[k]; });
+  }
+  function unitsListHTML(items) {
+    if (!items.length) return '<div class="empty-msg">조건에 맞는 장비가 없어요</div>';
+    var searching = String(ui.unitsQuery || '').trim().length > 0;
+    return regionGroups(items).map(function (g) {
+      var collapsed = !searching && regionCollapsed(g.key);   // 검색 중에는 매칭 폴더 자동 펼침
+      return '<div class="rg-group' + (collapsed ? ' collapsed' : '') + '">' +
+        '<button type="button" class="rg-head" data-rg-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed ? 'true' : 'false') + '" aria-label="' + esc(g.key) + ' 폴더 ' + (collapsed ? '펼치기' : '접기') + '">' +
+          '<span class="rg-pin" aria-hidden="true">📍</span>' +
+          '<span class="rg-name">' + esc(g.key) + '</span>' +
+          '<span class="rg-cnt">· ' + g.items.length + '대</span>' +
+          (g.late ? '<span class="rg-late"><i></i>지연 ' + g.late + '</span>' : '') +
+          '<span class="rg-arrow" aria-hidden="true">' + (collapsed ? '▶' : '▼') + '</span>' +
+        '</button>' +
+        (collapsed ? '' : '<div class="rg-body">' + g.items.map(unitCardHTML).join('') + '</div>') +
+        '</div>';
+    }).join('');
+  }
+  function filterList(kind, q, region) {
     q = String(q || '').trim().toLowerCase();
+    region = region || 'all';
     return state.units.map(function (u) { return { u: u, info: unitInfo(u) }; }).filter(function (x) {
       var i = x.info;
       if (kind === 'late' && i.code !== 'late') return false;
       if (kind === 'soon' && i.code !== 'soon') return false;
       if (kind === 'ok' && i.code !== 'ok') return false;
       if (kind === 'dmg' && !x.u.qrDamaged) return false;
+      if (region !== 'all' && districtKey(x.u) !== region) return false;
       if (q) {
-        var hay = (x.u.id + ' ' + x.u.company + ' ' + x.u.model + ' ' + x.u.area + ' ' + x.u.histModel + ' ' + (x.u.plateNo || '') + ' ' + (x.u.fuel || '') + ' ' + (unitPower(x.u) === 'eng' ? '엔진' : '전동')).toLowerCase();
+        var hay = (x.u.id + ' ' + x.u.company + ' ' + x.u.model + ' ' + x.u.area + ' ' + x.u.histModel + ' ' + (x.u.plateNo || '') + ' ' + (x.u.fuel || '') + ' ' + (unitPower(x.u) === 'eng' ? '엔진' : '전동') + ' ' + districtKey(x.u)).toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
@@ -1196,7 +1286,7 @@
   /* ---------------------------------------------------------------------
    * 5. UI 상태 · 토스트 · 모달 · 라우터
    * ------------------------------------------------------------------- */
-  var ui = { mapFilter: 'all', mapSel: 'F-08-08', unitsFilter: 'all', unitsQuery: '', sheetSel: null };
+  var ui = { mapFilter: 'all', mapSel: 'F-08-08', unitsFilter: 'all', unitsQuery: '', unitsRegion: 'all', unitsCollapsed: loadCollapsedRegions(), sheetSel: null };
   var form = null;
   var navStack = [];
   var modalOnClose = null;
@@ -1550,7 +1640,13 @@
   }
   function viewUnits() {
     var c = counts();
-    var list = filterList(ui.unitsFilter, ui.unitsQuery);
+    var regions = regionCounts();
+    if (ui.unitsRegion !== 'all' && !regions.some(function (r) { return r.key === ui.unitsRegion; })) ui.unitsRegion = 'all';
+    var list = filterList(ui.unitsFilter, ui.unitsQuery, ui.unitsRegion);
+    var rchips = '<button type="button" class="rg-chip' + (ui.unitsRegion === 'all' ? ' on' : '') + '" data-ur="all" aria-pressed="' + (ui.unitsRegion === 'all' ? 'true' : 'false') + '">전체 <b>' + c.all + '</b></button>' +
+      regions.map(function (r) {
+        return '<button type="button" class="rg-chip' + (ui.unitsRegion === r.key ? ' on' : '') + '" data-ur="' + esc(r.key) + '" aria-pressed="' + (ui.unitsRegion === r.key ? 'true' : 'false') + '">' + esc(r.key) + ' <b>' + r.count + '</b></button>';
+      }).join('');
     var defs = [
       ['all', '전체', c.all, '', ''],
       ['late', '지연', c.late, 'dot-red', ''],
@@ -1566,8 +1662,9 @@
       '<header class="units-head"><div class="units-title">장비 목록 <small>전국 ' + c.all + '대 · 전동 ' + c.ev + ' · 엔진 ' + c.eng + '</small></div>' +
       '<button class="head-qr-btn" data-goto="#/sheet">' + icon('i-qr') + 'QR 시트</button></header>' +
       '<label class="searchbar" role="search">' + icon('i-search') + '<input id="unitSearch" type="search" autocomplete="off" placeholder="업체명 · 장비번호 · 모델 검색" value="' + esc(ui.unitsQuery) + '" aria-label="업체명 · 장비번호 · 모델 검색"></label>' +
+      '<div class="region-chips" id="regionChips" role="group" aria-label="시·군·구 지역 필터">' + rchips + '</div>' +
       '<div class="uc-chips" role="group" aria-label="건수 필터">' + chips + '</div>' +
-      '<div class="unit-list">' + (list.length ? list.map(unitCardHTML).join('') : '<div class="empty-msg">조건에 맞는 장비가 없어요</div>') + '</div>' +
+      '<div class="unit-list">' + unitsListHTML(list) + '</div>' +
       tabbar('units') + '</section>';
   }
 
@@ -1630,8 +1727,9 @@
       pills = '<span class="pill blue">' + waterText(v) + '</span>' +
         (v.base != null ? '<span class="pill green">' + fmtV(v.base) + 'V</span>' : '') +
         (v.load != null ? '<span class="pill">부하 ' + fmtV(v.load) + 'V</span>' : '') +
-        (v.hours != null ? '<span class="pill">' + fmtNum(v.hours) + 'h</span>' : '');
-      desc = workText(v.work) + (v.tire ? ' · 타이어 ' + v.tire : '') + ' · 사진 ' + photos.length + '장 · ' + (v.by || STAFF);
+        (v.hours != null ? '<span class="pill">' + fmtNum(v.hours) + 'h</span>' : '') +
+        (v.plug ? '<span class="pill ' + (plugCls(v.plug) === 'green' ? 'green' : plugCls(v.plug) === 'amber' ? 'amber' : 'red') + '">플러그 ' + esc(v.plug) + '</span>' : '');
+      desc = workText(v.work) + (v.tire ? ' · 타이어 ' + v.tire : '') + (v.plug ? ' · 충전플러그 ' + v.plug : '') + ' · 사진 ' + photos.length + '장 · ' + (v.by || STAFF);
     }
     return '<div class="tl-item"><div class="tl-rail"><span class="tl-dot"></span>' + (idx < total - 1 ? '<span class="tl-line"></span>' : '') + '</div>' +
       '<div class="tl-card" data-visit="' + v.id + '"><div class="tl-main"><div class="tl-date">' + md(dateOnly(v.at)) +
@@ -1694,7 +1792,7 @@
     var eng = !!(u && unitPower(u) === 'eng');
     return {
       unitId: unitId, water: eng ? 0 : 10, work: ['정기점검'], qrDamaged: !!(u && u.qrDamaged),
-      base: '', load: '', hours: eng && u && u.hourMeter != null ? String(u.hourMeter) : '', tire: null, grease: [],
+      base: '', load: '', hours: eng && u && u.hourMeter != null ? String(u.hourMeter) : '', tire: null, plug: null, grease: [],
       eng: eng ? engDefaults(null) : null,
       inspectDate: eng && u && u.inspectDate ? u.inspectDate : '',
       memo: '',
@@ -1768,6 +1866,10 @@
       '<div class="pt-box"><input id="fLoad" type="text" inputmode="decimal" autocomplete="off" placeholder="46.4" value="' + esc(form.load) + '" aria-label="부하 전압"><span>V</span></div></div></div>' +
       '<div class="pt-row"><div class="pt-row-label"><b>사용시간 (계기판)</b><small>선택 입력</small></div>' +
       '<div class="pt-box hours"><input id="fHours" type="text" inputmode="numeric" autocomplete="off" placeholder="8,420" value="' + esc(form.hours) + '" aria-label="사용시간 계기판"><span>h</span></div></div>' +
+      '<div class="pt-sub" id="plugSub"><div class="pt-sub-head"><b>충전플러그 점검</b><span class="pt-hint">단일 선택 · 5단계</span></div>' +
+      '<div class="plug-chips" id="plugChips" role="group" aria-label="충전플러그 점검">' +
+      PLUG_OPTS.map(function (p) { return '<button type="button" class="plchip" data-plug="' + p + '" aria-pressed="false">' + icon('i-check') + p + '</button>'; }).join('') +
+      '</div></div>' +
       '<div class="pt-sub"><div class="pt-sub-head"><b>타이어 마모도</b><span class="pt-hint">3단계</span></div>' +
       '<div class="tire-chips" id="tireChips" role="group" aria-label="타이어 마모도">' +
       TIRE_OPTS.map(function (t) { return '<button class="trchip" data-tire="' + t + '" aria-pressed="false">' + icon('i-check') + t + '</button>'; }).join('') +
@@ -1824,6 +1926,7 @@
     rows.push({ name: '케이블·커넥터', badge: '양호', cls: 'green' });
     rows.push({ name: '누유·외관', badge: '이상없음', cls: 'green' });
     if (v.tire) rows.push({ name: '타이어 마모도', badge: v.tire, cls: v.tire === '양호' ? 'green' : (v.tire === '주의' ? 'amber' : 'red') });
+    if (v.plug) rows.push({ name: '충전플러그', badge: v.plug, cls: plugCls(v.plug) });
     if (v.grease && v.grease.length) rows.push({ name: '그리스 주입', sub: v.grease.join('·'), badge: '완료', cls: 'green' });
     return rows;
   }
@@ -1943,7 +2046,7 @@
         '<div class="tl-chips" style="margin-top:5px">' +
         (v.eng
           ? '<span class="pill eng-pill">엔진 ' + esc(v.eng.oil) + '</span>' + (v.eng.hours != null ? '<span class="pill">' + fmtNum(v.eng.hours) + 'h</span>' : '')
-          : '<span class="pill blue">' + waterText(v) + '</span>' + (v.base != null ? '<span class="pill green">' + fmtV(v.base) + 'V</span>' : '') + (v.load != null ? '<span class="pill">부하 ' + fmtV(v.load) + 'V</span>' : '') + (v.hours != null ? '<span class="pill">' + fmtNum(v.hours) + 'h</span>' : '')) +
+          : '<span class="pill blue">' + waterText(v) + '</span>' + (v.base != null ? '<span class="pill green">' + fmtV(v.base) + 'V</span>' : '') + (v.load != null ? '<span class="pill">부하 ' + fmtV(v.load) + 'V</span>' : '') + (v.hours != null ? '<span class="pill">' + fmtNum(v.hours) + 'h</span>' : '') + (v.plug ? '<span class="pill ' + (plugCls(v.plug) === 'green' ? 'green' : plugCls(v.plug) === 'amber' ? 'amber' : 'red') + '">플러그 ' + esc(v.plug) + '</span>' : '')) +
         '</div>' +
         '<div class="ah-desc">' + esc(workText(v.work)) + ' · 사진 ' + photos.length + '장 · ' + esc(v.by || STAFF) + '</div></div>' +
         '<div class="tl-thumbs">' + thumbs + '</div></button>';
@@ -2144,7 +2247,7 @@
       state = seedState();
       visitsByUnitCache = null;
       form = null;
-      ui.mapFilter = 'all'; ui.unitsFilter = 'all'; ui.unitsQuery = ''; ui.sheetSel = null; ui.mapSel = 'F-08-08';
+      ui.mapFilter = 'all'; ui.unitsFilter = 'all'; ui.unitsQuery = ''; ui.unitsRegion = 'all'; ui.unitsCollapsed = {}; saveCollapsedRegions(); ui.sheetSel = null; ui.mapSel = 'F-08-08';
       saveState();
     });
   }
@@ -2291,6 +2394,11 @@
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    body.querySelectorAll('#plugChips .plchip').forEach(function (b) {
+      var on = form.plug === b.getAttribute('data-plug');
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
     body.querySelectorAll('#tireChips .trchip').forEach(function (b) {
       var on = form.tire === b.getAttribute('data-tire');
       b.classList.toggle('on', on);
@@ -2318,6 +2426,7 @@
     form.water = prev.water;
     form.work = (prev.work || []).slice();
     form.tire = prev.tire || null;
+    form.plug = prev.plug || null;
     form.grease = (prev.grease || []).slice();
     if (prev.base != null) form.base = String(prev.base);
     if (prev.load != null) form.load = String(prev.load);
@@ -2368,6 +2477,7 @@
       work: WORK_ORDER.filter(function (t) { return form.work.indexOf(t) >= 0; }),
       base: base, load: load, hours: hours,
       tire: eng ? null : form.tire,
+      plug: eng ? null : form.plug,
       grease: eng ? [] : GREASE_PARTS.filter(function (g) { return form.grease.indexOf(g) >= 0; }),
       qrDamaged: !!form.qrDamaged,
       photos: buildVisitPhotos(),
@@ -2458,16 +2568,33 @@
     view.querySelectorAll('[data-uf]').forEach(function (b) {
       b.addEventListener('click', function () { ui.unitsFilter = b.getAttribute('data-uf'); render(); });
     });
+    view.querySelectorAll('[data-ur]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.getAttribute('data-ur');
+        ui.unitsRegion = k;
+        if (k !== 'all') { ui.unitsCollapsed = ui.unitsCollapsed || {}; ui.unitsCollapsed[k] = false; saveCollapsedRegions(); }   // 해당 지역 폴더 자동 펼침
+        render();
+      });
+    });
     var input = document.getElementById('unitSearch');
     if (input) input.addEventListener('input', function () {
       ui.unitsQuery = input.value;
       var box = view.querySelector('.unit-list');
       if (!box) return;
-      var list = filterList(ui.unitsFilter, ui.unitsQuery);
-      box.innerHTML = list.length ? list.map(unitCardHTML).join('') : '<div class="empty-msg">조건에 맞는 장비가 없어요</div>';
+      box.innerHTML = unitsListHTML(filterList(ui.unitsFilter, ui.unitsQuery, ui.unitsRegion));
     });
     var list = view.querySelector('.unit-list');
     if (list) list.addEventListener('click', function (e) {
+      var tg = e.target.closest('[data-rg-toggle]');
+      if (tg) {
+        e.stopPropagation();
+        var k = tg.getAttribute('data-rg-toggle');
+        ui.unitsCollapsed = ui.unitsCollapsed || {};
+        ui.unitsCollapsed[k] = !regionCollapsed(k);
+        saveCollapsedRegions();
+        list.innerHTML = unitsListHTML(filterList(ui.unitsFilter, ui.unitsQuery, ui.unitsRegion));
+        return;
+      }
       var act = e.target.closest('[data-unit-act]');
       if (act) {
         e.stopPropagation();
@@ -2521,6 +2648,14 @@
       var t = b.getAttribute('data-work');
       var i = form.work.indexOf(t);
       if (i >= 0) form.work.splice(i, 1); else form.work.push(t);
+      syncFormUI();
+    });
+    var pc = document.getElementById('plugChips');
+    if (pc) pc.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-plug]');
+      if (!b) return;
+      var p = b.getAttribute('data-plug');
+      form.plug = form.plug === p ? null : p;
       syncFormUI();
     });
     var tr = document.getElementById('tireChips');
@@ -2762,7 +2897,7 @@
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
-    version: '1.4.0',
+    version: '1.5.0',
     getState: function () { return state; },
     getPhotoCache: function () { return photoCache; },
     getCloud: function () {

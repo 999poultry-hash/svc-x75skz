@@ -293,6 +293,18 @@
   /* ─────────────── 시드 생성 ─────────────── */
   var _plateSeq = 0;
   function pwrOf(u) { return u.power === 'eng' ? 'eng' : 'ev'; }
+  /* ── 충전플러그 점검 (TV v1.4) : visits.note 의 '충전플러그 {상태}' 역파싱 ── */
+  var PLUG_OPTS = ['양호', '노후', '파손', '교체요망', '교체완료'];
+  function parsePlugFromNote(note) {
+    var m = String(note || '').match(/충전플러그\s*(양호|노후|파손|교체요망|교체완료)/);
+    return m ? m[1] : '';
+  }
+  function plugFeedInfo(p) {
+    if (p === '파손') return { rowCls: 'alert', stat: '플러그 주의', statCls: 'r', level: 'P1' };
+    if (p === '교체요망') return { rowCls: 'warn', stat: '교체요망', statCls: 'a', level: 'P2' };
+    if (p === '노후') return { rowCls: '', stat: '플러그 노후', statCls: 'a', level: '' };
+    return null;
+  }
   function plateFor(def, j) {
     _plateSeq++;
     var pre = PLATE_PREFIX[def.d] || '경북';
@@ -521,6 +533,7 @@
     var batteryList = [];
     var loadCheck = { over: 0, week: 0, later: 0, total: 0, weekSites: [] };
     var inspAlerts = [];
+    var plugAlerts = [];
     var inspOverCount = 0, inspSoonCount = 0, engTotalCount = 0;
     var todayDone = 0, todayPlanned = 0, todayWater = 0, todayVisits = 0;
     var weekDone = 0;
@@ -626,6 +639,32 @@
       byId[s.id] = info;
       if (over >= 1) overdueList.push(info);
     }
+    // 충전플러그 : 장비별 '가장 최근 충전플러그 기록'이 파손(P1)·교체요망(P2)이면 오늘 조치 필요 큐에 노출 (교체완료·양호가 기록되면 해제)
+    var plugSeen = {};
+    for (i = 0; i < allVisits.length; i++) {
+      var qv = allVisits[i];
+      if (!qv.plug) continue;
+      var qkey = qv.siteId + '|' + (qv.unitId || '');
+      if (plugSeen[qkey]) continue;
+      plugSeen[qkey] = 1;
+      if (qv.plug !== '파손' && qv.plug !== '교체요망') continue;
+      var qinfo = byId[qv.siteId];
+      if (!qinfo) continue;
+      var qunit = null;
+      (qinfo.site.units || []).forEach(function (uu) {
+        if (qunit) return;
+        if (String(uu.id) === String(qv.unitId) || (uu.code && String(uu.code) === String(qv.unitId))) qunit = uu;
+      });
+      var pa = { site: qinfo.site, info: qinfo, unit: qunit, visit: qv, plug: qv.plug, priority: qv.plug === '파손' ? 'P1' : 'P2' };
+      plugAlerts.push(pa);
+      qinfo.plugList = (qinfo.plugList || []).concat([pa]);
+      if (qv.plug === '파손') qinfo.plugP1 = (qinfo.plugP1 || 0) + 1; else qinfo.plugP2 = (qinfo.plugP2 || 0) + 1;
+    }
+    plugAlerts.sort(function (a, b) {
+      var xa = a.priority === 'P1' ? 0 : 1, xb = b.priority === 'P1' ? 0 : 1;
+      if (xa !== xb) return xa - xb;
+      return parseISO(b.visit.at) - parseISO(a.visit.at);
+    });
     overdueList.sort(function (a, b) { return b.over - a.over || b.daysAgo - a.daysAgo; });
     inspAlerts.sort(function (a, b) { return a.due - b.due; });
     batteryList.sort(function (a, b) { return a.loadV - b.loadV; });
@@ -682,6 +721,7 @@
       todayWater: todayWater, todayBottles: Math.round(todayWater / 5), todayVisits: todayVisits,
       overdue: { list: overdueList, count: overdueList.length, p1: p1, p2: p2 },
       insp: { list: inspAlerts, count: inspAlerts.length, over: inspOverCount, soon: inspSoonCount, engTotal: engTotalCount },
+      plug: { list: plugAlerts, count: plugAlerts.length, p1: plugAlerts.filter(function (x) { return x.priority === 'P1'; }).length, p2: plugAlerts.filter(function (x) { return x.priority === 'P2'; }).length },
       battery: { list: batteryList, count: batteryList.length },
       loadCheck: loadCheck,
       week: { done: weekDone, total: state.sites.length, pct: state.sites.length ? Math.round(weekDone / state.sites.length * 1000) / 10 : 0 },
@@ -1154,14 +1194,22 @@
       var t = parseISO(v.at);
       var warn = v.load != null && Number(v.load) < 47;
       var model = info.site.units && info.site.units[0] ? info.site.units[0].model : '지게차';
+      var pinf = plugFeedInfo(v.plug);
       var det;
       if (v.eng) det = (Number(v.water) > 0 ? '증류수 ' + v.water + 'L · ' : '') + '엔진 ' + v.eng.units + '대 · 엔진오일 ' + v.eng.oil + ' · 가동 ' + fmtNum(v.eng.hours) + 'hr';
       else if (warn) det = '부하전압 ' + fmt1(v.load) + 'V · 배터리 주의';
       else if ((v.work || []).indexOf('정기점검') >= 0) det = model + ' · 증류수 ' + v.water + 'L · 2달 점검';
       else det = model + ' · 증류수 ' + v.water + 'L 보충';
+      if (pinf) det = '충전플러그 ' + v.plug + ' · ' + det;
+      var fKind = warn ? 'warn' : 'done', fCls = warn ? 'a' : 'g', fStat = warn ? '주의' : '완료', fStatCls = warn ? 'a' : 'g';
+      if (pinf) {
+        if (pinf.rowCls === 'alert') fKind = 'alert';
+        else if (pinf.rowCls === 'warn' && fKind !== 'alert') fKind = 'warn';
+        fCls = pinf.statCls; fStat = pinf.stat; fStatCls = pinf.statCls;
+      }
       evs.push({
-        t: t, kind: warn ? 'warn' : 'done', cls: warn ? 'a' : 'g',
-        stat: warn ? '주의' : '완료', statCls: warn ? 'a' : 'g',
+        t: t, kind: fKind, cls: fCls,
+        stat: fStat, statCls: fStatCls,
         site: info.site.name, det: det, isNew: (now - t) < 120000 && (now - t) >= -5000 && !v.seed
       });
     }
@@ -1235,10 +1283,13 @@
       var over = a.due < 0;
       items.push({ type: 'insp', info: D.byId[a.site.id], priority: over ? 'P1' : 'P2', sev: over ? -a.due : 30 - a.due, site: a.site, unit: a.unit, due: a.due });
     });
+    (D.plug && D.plug.list || []).forEach(function (p) {
+      items.push({ type: 'plug', info: p.info, priority: p.priority, sev: 0, site: p.site, unit: p.unit, plug: p.plug, visit: p.visit });
+    });
     items.sort(function (x, y) {
       var px = x.priority === 'P1' ? 0 : 1, py = y.priority === 'P1' ? 0 : 1;
       if (px !== py) return px - py;
-      var tx = x.type === 'site' ? 0 : 1, ty = y.type === 'site' ? 0 : 1;
+      var tx = x.type === 'site' ? 0 : (x.type === 'plug' ? 1 : 2), ty = y.type === 'site' ? 0 : (y.type === 'plug' ? 1 : 2);
       if (tx !== ty) return tx - ty;
       return y.sev - x.sev;
     });
@@ -1248,8 +1299,9 @@
   function renderQueue(D) {
     var all = buildQueueItems(D);
     var list = all.slice(0, 4);
-    el.queueCount.textContent = (D.overdue.count + D.insp.count) + '건';
-    el.queueSub.textContent = '방문 ' + D.overdue.count + ' · 엔진검사 ' + D.insp.count;
+    var pq = D.plug ? D.plug.count : 0;
+    el.queueCount.textContent = (D.overdue.count + D.insp.count + pq) + '건';
+    el.queueSub.textContent = '방문 ' + D.overdue.count + ' · 엔진검사 ' + D.insp.count + (pq ? ' · 플러그 ' + pq : '');
     if (!list.length) {
       el.queueCards.innerHTML = '<article class="qcard qempty">✓ 오늘 조치 필요 없음 <small>기한 초과 0곳 · 다음 순회 예정대로</small></article>';
       return;
@@ -1271,6 +1323,17 @@
           + '<div class="qc-r2">'
           + (o.site.route && !o.doneToday ? '<span class="qroute">코스 ' + CIRCLED[o.site.route - 1] + '</span>' : '')
           + '<span class="qdet">' + parts.join(' · ') + '</span></div>'
+          + '</article>');
+      } else if (it.type === 'plug') {
+        var p1 = it.plug === '파손';
+        var pill3 = p1 ? '플러그 교체 필요' : '플러그 교체요망';
+        var pcode = it.unit ? (it.unit.code || it.unit.id) : (it.visit.unitId ? String(it.visit.unitId).slice(0, 8) : '현장');
+        var pAt = parseISO(it.visit.at);
+        out.push('<article class="qcard ' + cls + '" data-site-id="' + esc(it.site.id) + '" tabindex="0" role="button" aria-label="' + esc(it.site.name) + ' 충전플러그 상세 보기">'
+          + '<div class="qc-r1"><span class="pbadge ' + cls + '">' + it.priority + '</span><span class="qd">' + (p1 ? '파손' : '교체') + '</span><span class="qname">' + esc(trunc(it.site.name, 8)) + '</span>'
+          + '<span class="qpill ' + cls + '">' + pill3 + '</span></div>'
+          + '<div class="qc-r2"><span class="qroute qplug">플러그</span>'
+          + '<span class="qdet">' + esc(pcode) + ' · 충전플러그 ' + esc(it.plug) + ' · ' + kstMD(pAt) + ' ' + kstHM(pAt) + ' 방문</span></div>'
           + '</article>');
       } else {
         var u = it.unit, ov = it.due < 0;
@@ -1361,6 +1424,8 @@
     var memo = esc(s.memo || '메모 없음');
     if (info.warnUnits > 0 && info.minLoad != null) memo += ' · <b>부하전압 ' + fmt1(info.minLoad) + 'V 배터리 주의 (' + info.warnUnits + '대)</b>';
     if (info.inspOver > 0) memo += ' · <b>엔진 정기검사 초과 ' + info.inspOver + '대</b>';
+    if (info.plugP1 > 0) memo += ' · <b>충전플러그 파손 ' + info.plugP1 + '대</b>';
+    if (info.plugP2 > 0) memo += ' · <b>충전플러그 교체요망 ' + info.plugP2 + '대</b>';
     $('drMemo').innerHTML = memo;
 
     // 최근 방문 이력 (최근 5건)
@@ -1375,8 +1440,11 @@
       var loadTxt = v.load != null ? fmt1(v.load) + 'V' : '—';
       var baseTxt = v.base != null ? '기본 ' + fmt1(v.base) + 'V' : '';
       var tags = [];
-      if (v.tire) tags.push('타이어 ' + v.tire);
-      if (v.grease && v.grease.length) tags.push('그리스 ' + v.grease.join('·'));
+      var plugSerious = v.plug === '파손' || v.plug === '교체요망' || v.plug === '노후';
+      if (plugSerious) tags.push({ t: '플러그 ' + v.plug, c: v.plug === '파손' ? 'red' : 'amber' });
+      if (v.tire) tags.push({ t: '타이어 ' + v.tire, c: '' });
+      if (v.grease && v.grease.length) tags.push({ t: '그리스 ' + v.grease.join('·'), c: '' });
+      if (v.plug && !plugSerious) tags.push({ t: '플러그 ' + v.plug, c: 'green' });
       var engLine = '';
       if (v.eng) {
         engLine = '<div class="dv-eng-line">'
@@ -1396,7 +1464,7 @@
         + '<div class="dv-date"><b>' + md + '</b><span>' + hm + '</span></div>'
         + '<div><span class="dv-water' + (wZero ? ' zero' : '') + '">' + esc((Number(v.water) || 0) + 'L') + '</span></div>'
         + '<div class="dv-v"><b class="' + (warn ? 'warn' : '') + '">' + esc(vMain) + '</b><span>' + vSub + '</span></div>'
-        + '<div class="dv-tag"><b>' + esc(tags[0] || '') + '</b><span>' + esc(tags[1] || '') + '</span></div>'
+        + '<div class="dv-tag"><b' + (tags[0] && tags[0].c ? ' class="' + tags[0].c + '"' : '') + '>' + esc(tags[0] ? tags[0].t : '') + '</b><span' + (tags[1] && tags[1].c ? ' class="' + tags[1].c + '"' : '') + '>' + esc(tags[1] ? tags[1].t : '') + '</span></div>'
         + engLine + '</div>');
     });
     if (!vout.length) vout.push('<div class="dv-row"><div class="dv-v"><b>방문 기록 없음</b></div></div>');
@@ -1806,6 +1874,7 @@
           at: String(v.at).slice(0, 16), water: v.water != null ? v.water : (ev ? 0 : 5),
           work: v.work || (ev ? ['정기점검'] : ['증류수 보충']), base: v.base != null ? v.base : null, load: v.load != null ? v.load : null,
           tire: v.tire || '', grease: v.grease || [], by: v.by || STAFF,
+          plug: v.plug || parsePlugFromNote(v.note),
           eng: ev, inspectDate: v.inspectDate || null, plateNo: v.plateNo || null,
           seed: !!v.seed
         });
@@ -1892,6 +1961,7 @@
         base: v.base_voltage != null ? Number(v.base_voltage) : null,
         load: v.load_voltage != null ? Number(v.load_voltage) : null,
         tire: v.tire || '', grease: grease,
+        plug: parsePlugFromNote(v.note),
         by: v.engineer || STAFF, photo: v.photo_url || '', note: v.note || '',
         seed: (now - ms) > 120000
       };
@@ -2347,7 +2417,7 @@
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용)
     window.__forkcareTV = {
-      version: '1.3',
+      version: '1.4',
       getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
       liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },
       adminMode: ADMIN_MODE,

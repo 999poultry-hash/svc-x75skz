@@ -255,6 +255,8 @@
   .pill{font-size:11px;font-weight:800;padding:3px 7px;border-radius:999px;background:var(--fill);color:#334155;white-space:nowrap}
   .pill.blue{background:var(--pri-soft);color:var(--pri-d)}
   .pill.green{background:var(--green-soft);color:var(--green-d)}
+  .pill.amber{background:var(--amber-soft);color:var(--amber-d)}
+  .pill.red{background:var(--red-soft);color:var(--red-d)}
   .tl-desc{font-size:11px;color:var(--sub);font-weight:600;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tl-thumbs{display:flex;gap:4px;flex:0 0 auto}
   .tl-thumb{width:46px;height:46px;border-radius:11px;overflow:hidden;border:1px solid var(--line);background:#E8F0FA}
@@ -280,6 +282,24 @@
   .uc-chip.warn.on{color:#fff}
   .unit-list{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:9px 14px 14px;display:flex;flex-direction:column;gap:7px;scrollbar-width:none}
   .unit-list::-webkit-scrollbar{display:none}
+
+  /* ── v1.5 : 장비 목록 시·군·구 지역 칩(가로 스크롤) + 접이식 동네 폴더(아코디언) ── */
+  .region-chips{display:flex;gap:6px;padding:0 10px;margin-top:9px;flex:0 0 auto;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .region-chips::-webkit-scrollbar{display:none}
+  .rg-chip{flex:0 0 auto;height:36px;padding:0 12px;border-radius:999px;background:#fff;border:1px solid var(--line);display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;color:#2A3342;white-space:nowrap;box-shadow:0 1px 2px rgb(16 24 40/.04)}
+  .rg-chip b{font-weight:800;color:var(--pri-d)}
+  .rg-chip.on{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:0 4px 10px rgb(27 92 229/.25)}
+  .rg-chip.on b{color:#fff}
+  .rg-group{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
+  .rg-head{min-height:44px;display:flex;align-items:center;gap:6px;width:100%;padding:0 12px;border-radius:13px;background:#E9EEF6;border:1px solid #D8E0EC;text-align:left}
+  .rg-pin{font-size:13px;line-height:1;flex:none}
+  .rg-name{font-size:14px;font-weight:800;color:#1B2433;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rg-cnt{font-size:12px;font-weight:700;color:var(--sub);white-space:nowrap}
+  .rg-late{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--red-d);background:var(--red-soft);border:1px solid rgb(226 61 61/.28);padding:2px 7px;border-radius:999px;white-space:nowrap}
+  .rg-late i{width:6px;height:6px;border-radius:50%;background:var(--red);flex:none}
+  .rg-arrow{margin-left:auto;font-size:11px;color:#64748B;flex:none}
+  .rg-late + .rg-arrow{margin-left:6px}
+  .rg-body{display:flex;flex-direction:column;gap:7px}
   .unit-card{position:relative;background:#fff;border-radius:16px;padding:9px 10px 9px 16px;box-shadow:0 1px 2px rgb(16 24 40/.04);border:1px solid var(--line);display:flex;align-items:center;gap:8px;flex:0 0 auto;overflow:hidden}
   .unit-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--green)}
   .unit-card.st-red::before{background:var(--red)}
@@ -398,6 +418,15 @@
   .gchip.on{background:var(--green-soft);border-color:#7FCBA4;color:var(--green-d);box-shadow:0 4px 10px rgb(21 160 90/.12)}
   .gchip.on .gck{background:var(--green);border-color:var(--green)}
   .gchip.on .gck .ic{display:block}
+  /* ── v1.5 : 충전플러그 점검 (단일 선택 · 터치 44px 이상) ── */
+  .plug-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .plchip{min-height:44px;height:44px;border-radius:12px;background:#fff;border:1.5px solid var(--line);font-size:12.8px;font-weight:800;color:#263040;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;box-shadow:0 1px 2px rgb(16 24 40/.04)}
+  .plchip .ic{width:14px;height:14px;stroke-width:3;display:none}
+  .plchip.on{background:var(--pri-soft);border-color:var(--pri);color:var(--pri-d);box-shadow:0 4px 10px rgb(27 92 229/.16)}
+  .plchip.on .ic{display:inline-block}
+  .plchip[data-plug="양호"].on,.plchip[data-plug="교체완료"].on{background:var(--green-soft);border-color:var(--green);color:var(--green-d);box-shadow:0 4px 10px rgb(21 160 90/.12)}
+  .plchip[data-plug="노후"].on,.plchip[data-plug="교체요망"].on{background:var(--amber-soft);border-color:var(--amber);color:var(--amber-d);box-shadow:0 4px 10px rgb(239 139 18/.14)}
+  .plchip[data-plug="파손"].on{background:var(--red-soft);border-color:var(--red);color:var(--red-d);box-shadow:0 4px 10px rgb(226 61 61/.14)}
 
   .photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
   .photo-grid .slot .slot-img{height:76px}
