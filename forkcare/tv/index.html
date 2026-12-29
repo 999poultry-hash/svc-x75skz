@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>포크케어 · 전국 실시간 관제 (LIVE)</title>
 <meta name="description" content="포크케어 실시간 TV 웹 관제판 — 전국 지게차 정기 방문·증류수·엔진 정기검사 관제">
-<link rel="stylesheet" href="./styles.css">
-<script src="./app.js" defer></script>
+<link rel="stylesheet" href="./styles.css?v=13">
+<script src="./app.js?v=13" defer></script>
 </head>
 <body>
 <div id="viewport">
@@ -29,7 +29,7 @@
     <div class="hdr-sp"></div>
 
     <div class="fresh">
-      <div class="live"><i class="live-dot"></i><span>LIVE</span></div>
+      <div class="live waiting" id="liveChip" title="실서버 연결 상태"><i class="live-dot" id="liveDot"></i><span id="liveTxt">연결 확인 중…</span></div>
       <div class="fresh-txt"><i></i>데이터 기준 <b id="dataTime">--:--:--</b><small id="dataAgo">· 방금</small></div>
     </div>
 
@@ -425,7 +425,7 @@
     <div class="ms-item"><span>전동 / 엔진</span><b id="msPower">-</b></div>
     <div class="ms-item last"><span>평균 방문 간격</span><b id="msGap">-</b></div>
     <div class="ms-ro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/></svg><span>보기 전용 · 수정은 현장 앱에서만</span></div>
-    <div class="ms-ver">FORKCARE FIELD DASHBOARD · LIVE v1.2 · 1920×1080</div>
+    <div class="ms-ver">FORKCARE FIELD DASHBOARD · LIVE v1.3 · 1920×1080</div>
   </footer>
 
 
@@ -496,11 +496,11 @@
         <h3>2 · Supabase 실시간 연결 <span class="tag">무료 플랜</span></h3>
         <div class="sb-grid">
           <label><span>Supabase URL</span><input type="text" id="sbUrl" placeholder="https://xxxxx.supabase.co" autocomplete="off" spellcheck="false"></label>
-          <label><span>Anon Key (anon public)</span><input type="text" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." autocomplete="off" spellcheck="false"></label>
+          <label><span>Publishable Key (sb_publishable_… 또는 Anon Key)</span><input type="text" id="sbKey" placeholder="sb_publishable_…" autocomplete="off" spellcheck="false"></label>
         </div>
         <div class="md-row">
           <div class="md-status" id="sbStatus">키가 비어 있으면 로컬 모드로만 동작합니다 · 외부 CDN이 막혀도 REST 폴링으로 자동 전환</div>
-          <div class="md-btns"><button type="button" class="btn ghost" id="btnSbDisconnect">로컬로 되돌리기</button><button type="button" class="btn primary" id="btnSbTest">연결 테스트</button></div>
+          <div class="md-btns"><button type="button" class="btn ghost" id="btnSbDisconnect">로컬로 되돌리기</button><button type="button" class="btn ghost" id="btnSbDefault">기본 실서버</button><button type="button" class="btn primary" id="btnSbTest">연결 테스트</button></div>
         </div>
         <div class="sb-hint">테이블 <code>sites</code> · <code>equipment</code> · <code>visits</code> · 설정 SQL은 배포 폴더의 <code>supabase-schema.sql</code> · 가이드 <code>SUPABASE_SETUP.md</code></div>
       </section>

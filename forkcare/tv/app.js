@@ -12,6 +12,12 @@
   var LS_CFG = 'forkcare.tv.config.v1';
   var LS_FIELD = 'forkcare.state.v1';       // 현장 PWA(/forkcare/) localStorage 키
   var CH_NAME = 'forkcare-live';
+  /* 실서버 기본값 — 무료 Supabase 프로젝트(공개 클라이언트용 publishable 키, Secret 아님).
+   * URL·키를 직접 넣지 않아도 이 실서버에 자동 연결된다. ?admin=1 설정에서 다른 값으로 덮어쓸 수 있다. */
+  var SB_DEFAULT = {
+    url: 'https://evlzuvxdkkpisrvealxa.supabase.co',
+    key: 'sb_publishable_CFyWVVilAxrOkNhL6asCLw_2GH_YcyL'
+  };
   var CYCLE_DAYS = 30;                      // 정기 방문 주기(일)
   var LOAD_CYCLE = 56;                      // 2달 주기 부하전압 점검(일)
   var STAFF = '김기사';
@@ -174,6 +180,8 @@
   var bc = null;
   var ui = { drawerSiteId: null, modalOpen: false };
   var rtPollTimer = null, rtSyncBusy = false, rtSyncTimer = null, sbClient = null, rtMode = '';
+  var sbNet = { status: 'idle', http: null, lastOkAt: 0, lastTryAt: 0, err: '', ws: 'none' };
+  var sbRetryTimer = null;
 
   /* (app.js v1.0) */
   /* ─────────────── 유틸 ─────────────── */
@@ -459,10 +467,12 @@
       var raw = localStorage.getItem(LS_CFG);
       if (raw) {
         var c = JSON.parse(raw);
-        return { url: c.url || '', key: c.key || '', enabled: !!c.enabled };
+        if (c && c.mode === 'local') return { url: '', key: '', enabled: false, mode: 'local' };
+        if (c && c.url && c.key) return { url: c.url || '', key: c.key || '', enabled: c.enabled !== false, mode: (c.url === SB_DEFAULT.url && c.key === SB_DEFAULT.key) ? 'default' : 'custom' };
       }
     } catch (e) {}
-    return { url: '', key: '', enabled: false };
+    /* 저장된 설정이 없으면 내장 실서버 기본값으로 자동 연결 */
+    return { url: SB_DEFAULT.url, key: SB_DEFAULT.key, enabled: true, mode: 'default' };
   }
   function saveCfg() {
     try { localStorage.setItem(LS_CFG, JSON.stringify(cfg)); } catch (e) {}
@@ -522,7 +532,7 @@
       var lastMs = sv.length ? parseISO(sv[0].at) : (s.lastVisitDate ? parseISO(s.lastVisitDate + 'T09:00') : NaN);
       var daysAgo = isFinite(lastMs) ? Math.max(0, diffDays(kstDate(lastMs), today)) : CYCLE_DAYS;
       var over = daysAgo - CYCLE_DAYS;
-      var cls = clsOfDays(daysAgo);
+      var cls = sv.length ? clsOfDays(daysAgo) : 'b';   // 방문 기록이 없는 신규 업체는 '예정'(파랑)으로
       var units = s.units || [];
       var evUs = [], engUs = [];
       for (j = 0; j < units.length; j++) (pwrOf(units[j]) === 'eng' ? engUs : evUs).push(units[j]);
@@ -687,7 +697,7 @@
     var map = {
       demo: ['demo', '로컬 데모(가상 샘플)'],
       csv: ['csv', '주소록 업로드'],
-      supabase: ['supabase', 'Supabase 실시간'],
+      supabase: ['supabase', '실서버 연결됨 · LIVE'],
       field: ['field', '현장 앱 연동']
     };
     var cur = map[m] || map.demo;
@@ -698,7 +708,8 @@
     var mi = $('modalModeInfo');
     if (mi) mi.textContent = '데이터 기준 ' + kstTime(state.updatedAt) + ' (' + kstDate(state.updatedAt) + ')';
     var fr = $('feedRight');
-    if (fr) fr.textContent = (m === 'supabase' ? '최근 6건 · Supabase 실시간 동기화' : m === 'csv' ? '최근 6건 · 주소록 업로드 데이터' : m === 'field' ? '최근 6건 · 현장 앱 기록 연동' : '최근 6건 · 현장 모바일 QR 스캔 즉시 반영');
+    if (fr) fr.textContent = (m === 'supabase' ? '최근 6건 · 실서버 실시간 동기화' : m === 'csv' ? '최근 6건 · 주소록 업로드 데이터' : m === 'field' ? '최근 6건 · 현장 앱 기록 연동' : '최근 6건 · 현장 모바일 QR 스캔 즉시 반영');
+    setLiveUi();
   }
 
   function tick() {
@@ -820,7 +831,8 @@
 
   function siteMetaText(info) {
     var o = info.vOver != null ? info.vOver : info.over;
-    return (o <= 0 ? 'D-' + Math.abs(o) : 'D+' + o) + ' · ' + info.vUnitN + '대';
+    var head = (info.visits && info.visits.length) ? (o <= 0 ? 'D-' + Math.abs(o) : 'D+' + o) : '방문 전';
+    return head + ' · ' + info.vUnitN + '대';
   }
 
   function pinsNation(D) {
@@ -863,37 +875,56 @@
         out.push('<circle class="pin-body" r="3.4" fill="' + grad + '" stroke="#0B1120" stroke-width="1.1" filter="url(#softShadow)"/>');
         if (engBadge) out.push('<circle cx="-3.7" cy="-3.7" r="1.9" fill="' + (info.inspOver > 0 ? '#EF4444' : '#F59E0B') + '" stroke="#0B1020" stroke-width=".7"/>');
         out.push('</g>');
-        if (!demo && shown <= 16) pillSites.push({ info: info, idx: shown });
+        if (!demo) pillSites.push({ info: info, idx: shown });
       }
     });
-    // 비데모(CSV·연동) 모드 : 업체명 필 라벨 — 겹치지 않게 자동 배치
+    // 비데모(실서버·CSV·연동) 모드 : 업체명 필 라벨 — 충돌 없는 자리만 리더선과 함께 그린다 (겹치면 생략)
     if (pillSites.length) {
       var h2 = PILL.h;
       var occ = [];
       D.siteInfos.forEach(function (ii) {
         if (ii.vDays == null) return;
-        occ.push({ x0: ii.site.x - 5, y0: ii.site.y - 5, x1: ii.site.x + 5, y1: ii.site.y + 5 });
+        occ.push({ x0: ii.site.x - 7, y0: ii.site.y - 7, x1: ii.site.x + 7, y1: ii.site.y + 7 });
       });
       var minX = -76 + 8 / u, maxX = -76 + 870 / u, minY = -14 + 48 / u, maxY = -14 + 664 / u;
       var placed = [];
-      pillSites.forEach(function (o) {
+      // 우선순위: 초과·주의(빨강/주황) 먼저, 그다음 오래된 업체 순
+      var order = pillSites.slice().sort(function (a, b) {
+        var ra = CLS_RANK[a.info.vCls] || 0, rb = CLS_RANK[b.info.vCls] || 0;
+        if (ra !== rb) return rb - ra;
+        return (b.info.vDays || 0) - (a.info.vDays || 0);
+      });
+      var pad = 3;
+      order.forEach(function (o) {
+        if (placed.length >= 12) return;
         var info = o.info, s = info.site;
-        var meta = info.vDays + '일';
+        var meta = info.visits && info.visits.length ? info.vDays + '일' : '신규';
         var label = trunc(s.name, 9);
         var w = pillW(label, meta);
-        var cands = [[11, -h2 / 2], [-w - 11, -h2 / 2], [-w / 2, -h2 - 9], [-w / 2, 9], [11, -h2 - 4], [-w - 11, -h2 - 4], [11, 4], [-w - 11, 4], [-w / 2, -h2 - 22], [-w / 2, 22], [22, -h2 - 15], [-w - 22, -h2 - 15], [22, 15], [-w - 22, 15], [-w / 2, -h2 - 36], [-w / 2, 36]];
+        var cands = [
+          [11, -h2 / 2], [-w - 11, -h2 / 2], [-w / 2, -h2 - 9], [-w / 2, 9],
+          [11, -h2 - 4], [-w - 11, -h2 - 4], [11, 4], [-w - 11, 4],
+          [-w / 2, -h2 - 22], [-w / 2, 22], [22, -h2 - 15], [-w - 22, -h2 - 15],
+          [22, 15], [-w - 22, 15], [-w / 2, -h2 - 38], [-w / 2, 38],
+          [36, -h2 / 2], [-w - 36, -h2 / 2], [-w / 2, -h2 - 56], [-w / 2, 56],
+          [48, -h2 - 26], [-w - 48, -h2 - 26], [48, 26], [-w - 48, 26]
+        ];
         var best = null;
         for (var ci = 0; ci < cands.length && !best; ci++) {
-          var qx = s.x + cands[ci][0] / u, qy = s.y + cands[ci][1] / u;
-          var box = { x0: qx, y0: qy, x1: qx + w, y1: qy + h2 };
+          var box = { x0: s.x + cands[ci][0], y0: s.y + cands[ci][1] };
+          box.x1 = box.x0 + w; box.y1 = box.y0 + h2;
           if (box.x0 < minX || box.x1 > maxX || box.y0 < minY || box.y1 > maxY) continue;
           var hit = false;
-          for (var k = 0; k < occ.length && !hit; k++) { var ob = occ[k]; if (!(box.x1 <= ob.x0 || ob.x1 <= box.x0 || box.y1 <= ob.y0 || ob.y1 <= box.y0)) hit = true; }
-          for (var k2 = 0; k2 < placed.length && !hit; k2++) { var pb = placed[k2]; if (!(box.x1 <= pb.x0 || pb.x1 <= box.x0 || box.y1 <= pb.y0 || pb.y1 <= box.y0)) hit = true; }
+          for (var k = 0; k < occ.length && !hit; k++) { var ob = occ[k]; if (!(box.x1 + pad <= ob.x0 || ob.x1 + pad <= box.x0 || box.y1 + pad <= ob.y0 || ob.y1 + pad <= box.y0)) hit = true; }
+          for (var k2 = 0; k2 < placed.length && !hit; k2++) { var pb = placed[k2]; if (!(box.x1 + pad <= pb.x0 || pb.x1 + pad <= box.x0 || box.y1 + pad <= pb.y0 || box.y1 + pad <= box.y0)) hit = true; }
           if (!hit) best = box;
         }
-        if (!best) { var bx = s.x + 11 / u, by = s.y - h2 / 2 / u; best = { x0: bx, y0: by, x1: bx + w, y1: by + h2 }; }
+        if (!best) return;   // 충돌 없이 놓을 자리가 없으면 라벨을 생략한다 (핀·툴팁은 그대로)
         placed.push(best);
+        // 리더선 (핀 → 라벨)
+        var cx = Math.max(best.x0, Math.min(s.x, best.x1));
+        var cy = Math.max(best.y0, Math.min(s.y, best.y1));
+        out.push('<line class="pill-leader" x1="' + r2(s.x) + '" y1="' + r2(s.y) + '" x2="' + r2(cx) + '" y2="' + r2(cy) + '" stroke="' + (COLOR[info.vCls] || '#94A3B8') + '" stroke-opacity=".5" stroke-width=".9" stroke-dasharray="2 2"/>');
         out.push(pinPill(best.x0, best.y0, w, label, meta, info.vCls, s.id));
       });
     }
@@ -1038,7 +1069,9 @@
       el.mapFoot1.innerHTML = '<b>핀 = 업체 위치</b> · 색 = 방문 후 경과일(30일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '표시 ' + shown + '곳 / 전체 ' + D.totalSites + '곳 · ' + D.totalUnits + '대 (전동 ' + D.evUnits + ' · 엔진 ' + D.engUnits + ') · 핀 클릭 = 상세 · ' + footNote2 + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
       setScale('100 km', 89.8 * MAP_VIEWS.nation.u);
     }
-    el.mapFoot2.innerHTML = '';
+    if (state.mode === 'supabase' && state.serverCounts) {
+      el.mapFoot2.innerHTML = '실서버 연결됨 · 사이트 ' + state.serverCounts.sites + ' · 장비 ' + state.serverCounts.equipment + ' · 방문 ' + state.serverCounts.visits + ' · ' + (rtMode === 'ws' ? 'WebSocket 실시간 + 5초 폴백 폴링' : '5초 폴백 폴링') + (sbNet.http ? ' · HTTP ' + sbNet.http.sites + '/' + sbNet.http.equipment + '/' + sbNet.http.visits : '');
+    } else el.mapFoot2.innerHTML = '';
     renderMapChip(D);
   }
 
@@ -1173,6 +1206,12 @@
 
   function renderFeed(D) {
     var evs = buildFeed(D);
+    if (!evs.length) {
+      el.feedList.innerHTML = state.mode === 'supabase'
+        ? '<div class="frow fempty">실서버 방문 기록 0건<br>현장 앱에서 방문 기록을 저장하면 실시간으로 여기에 표시됩니다</div>'
+        : '<div class="frow fempty">표시할 방문 기록이 없습니다</div>';
+      return;
+    }
     var out = [];
     evs.forEach(function (e) {
       var rowCls = 'frow' + (e.isNew ? ' new' : e.kind === 'alert' ? ' alert' : e.kind === 'warn' ? ' warn' : (e.kind === 'insp' && e.cls === 'r') ? ' alert' : '');
@@ -1295,13 +1334,14 @@
     $('drDist').textContent = s.districtName + (s.route && !info.doneToday ? ' · 코스 ' + CIRCLED[s.route - 1] : '') + (info.doneToday ? ' · 오늘 방문 완료' : '');
     $('drName').textContent = s.name;
     var badge = $('drBadge');
-    badge.className = 'dr-badge ' + c;
-    badge.textContent = c === 'g' ? '정상 (20일 이내)' : c === 'b' ? '예정 (21–29일)' : c === 'a' ? '주의 · D+' + info.over : '45일+ 초과 · D+' + info.over;
+    var noVisit = !info.visits || !info.visits.length;
+    badge.className = 'dr-badge ' + (noVisit ? 'b' : c);
+    badge.textContent = noVisit ? '방문 기록 없음 (신규)' : (c === 'g' ? '정상 (20일 이내)' : c === 'b' ? '예정 (21–29일)' : c === 'a' ? '주의 · D+' + info.over : '45일+ 초과 · D+' + info.over);
     $('drAddr').textContent = (s.addr || '주소 미등록') + (s.phone ? ' · ☎ ' + s.phone : '');
     var daysBox = $('drDaysBox'), overBox = $('drOverBox');
     daysBox.className = c; overBox.className = c;
-    $('drDays').textContent = info.daysAgo + '일';
-    $('drOver').textContent = info.over <= 0 ? 'D-' + Math.abs(info.over) : 'D+' + info.over;
+    $('drDays').textContent = noVisit ? '—' : info.daysAgo + '일';
+    $('drOver').textContent = noVisit ? '신규' : (info.over <= 0 ? 'D-' + Math.abs(info.over) : 'D+' + info.over);
     $('drUnits').textContent = unitN + '대';
     $('drLast').textContent = info.lastMs ? kstMD(info.lastMs) : '-';
 
@@ -1368,6 +1408,10 @@
     (s.units || []).forEach(function (u) {
       var ud = u.lastVisit ? Math.max(0, diffDays(u.lastVisit, today)) : info.daysAgo;
       var stale = ud > CYCLE_DAYS;
+      if (u.unregistered) {
+        uout.push('<div class="du-row unreg"><div class="du-id"><div class="du-idline"><i class="pw-badge ev">전동</i><b>' + esc(u.code || u.id) + '</b></div><span>장비 미등록 · 현장 앱 첫 방문 저장 시 실서버에 자동 등록</span></div></div>');
+        return;
+      }
       if (pwrOf(u) === 'eng') {
         var st = inspStatus(u.inspectDate, today);
         var stCls = st ? st.cls : 'ok';
@@ -1443,8 +1487,8 @@
   function openModal() {
     if (!ADMIN_MODE) { toast('설정/데이터는 관리자 모드(?admin=1)에서만 열 수 있습니다', 'warn'); return; }
     ui.modalOpen = true;
-    $('sbUrl').value = cfg.url || '';
-    $('sbKey').value = cfg.key || '';
+    $('sbUrl').value = cfg.url || SB_DEFAULT.url;
+    $('sbKey').value = cfg.key || SB_DEFAULT.key;
     updateModalStatuses();
     el.modalBackdrop.classList.add('show');
   }
@@ -1456,7 +1500,7 @@
     var cs = $('csvStatus');
     if (state.mode === 'csv') cs.textContent = state.sites.length + '개 업체 · ' + compute().totalUnits + '대 주소록 반영 중 · "샘플로 초기화"로 되돌릴 수 있습니다';
     else if (state.mode === 'field') cs.textContent = '현장 앱 기록 ' + state.sites.length + '개 업체 반영 중';
-    else if (state.mode === 'supabase') cs.textContent = 'Supabase 실시간 데이터 표시 중 · 아래에서 주소록을 올리면 주소록 모드로 전환됩니다';
+    else if (state.mode === 'supabase') cs.textContent = '실서버(LIVE) 데이터 표시 중 · ' + (state.serverCounts ? 'sites ' + state.serverCounts.sites + ' · equipment ' + state.serverCounts.equipment + ' · visits ' + state.serverCounts.visits : '') + ' · 아래에서 주소록을 올리면 주소록 모드로 전환됩니다';
     else { cs.textContent = '아직 불러온 주소록 없음 · 현재 로컬 데모 샘플 (가상 45개 업체 · 440대 · 전동 364 · 엔진 76)'; cs.className = 'md-status'; }
     setModeBadge();
   }
@@ -1793,7 +1837,10 @@
   }
   function sbFetch(path, opts) {
     opts = opts || {};
-    opts.headers = Object.assign({ apikey: cfg.key, Authorization: 'Bearer ' + cfg.key, Accept: 'application/json' }, opts.headers || {});
+    /* 새 sb_publishable_* 키는 JWT가 아니므로 apikey 헤더가 필수다(Bearer만 보내면 401). JWT(eyJ…) 키일 때만 Bearer를 함께 보낸다. */
+    var h = { apikey: cfg.key, Accept: 'application/json' };
+    if (/^eyJ/.test(cfg.key)) h.Authorization = 'Bearer ' + cfg.key;
+    opts.headers = Object.assign(h, opts.headers || {});
     var ctl = null, to = null;
     try { ctl = new AbortController(); opts.signal = ctl.signal; to = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 9000); } catch (e) {}
     return fetch(cfg.url + path, opts).then(function (r) { if (to) clearTimeout(to); return r; }, function (e) { if (to) clearTimeout(to); throw new Error(e && e.name === 'AbortError' ? '응답 시간 초과(9초)' : (e.message || '네트워크 오류')); });
@@ -1805,12 +1852,21 @@
     });
   }
   function fetchSupabaseAll() {
-    return Promise.all([
-      sbJson('/rest/v1/sites?select=*&limit=500'),
-      sbJson('/rest/v1/equipment?select=*&limit=3000'),
-      sbJson('/rest/v1/visits?select=*&order=visited_at.desc&limit=3000')
-    ]).then(function (j) {
-      return { sites: Array.isArray(j[0]) ? j[0] : [], equipment: Array.isArray(j[1]) ? j[1] : [], visits: Array.isArray(j[2]) ? j[2] : [] };
+    var paths = ['/rest/v1/sites?select=*&order=created_at.asc&limit=500', '/rest/v1/equipment?select=*&order=created_at.asc&limit=3000', '/rest/v1/visits?select=*&order=visited_at.desc&limit=3000'];
+    var names = ['sites', 'equipment', 'visits'];
+    return Promise.all(paths.map(function (p) { return sbFetch(p); })).then(function (rs) {
+      var http = { sites: rs[0].status, equipment: rs[1].status, visits: rs[2].status };
+      for (var i = 0; i < rs.length; i++) {
+        if (!rs[i].ok) {
+          return rs[i].text().then(function (t) {
+            var e = new Error(names[i] + ' HTTP ' + rs[i].status + (t ? ' · ' + String(t).replace(/\s+/g, ' ').slice(0, 120) : ''));
+            e.http = http; throw e;
+          });
+        }
+      }
+      return Promise.all(rs.map(function (r) { return r.json(); })).then(function (j) {
+        return { sites: Array.isArray(j[0]) ? j[0] : [], equipment: Array.isArray(j[1]) ? j[1] : [], visits: Array.isArray(j[2]) ? j[2] : [], http: http };
+      });
     });
   }
 
@@ -1873,8 +1929,13 @@
       });
       if (!units.length) {
         var cnt = Math.max(0, parseInt(r.unit_count, 10) || 0);
-        for (var k = 0; k < cnt; k++) units.push({ id: r.id + '-u' + (k + 1), code: 'EQ-' + pad2(k + 1), model: '지게차', qr: '', power: 'ev', fuel: null, loadV: null, loadCheckedAt: null, hourMeter: null, plateNo: null, inspectDate: null, lastVisit: null });
+        for (var k = 0; k < cnt; k++) units.push({ id: r.id + '-u' + (k + 1), code: '미등록 ' + pad2(k + 1), model: '장비 미등록', qr: '', power: 'ev', fuel: null, loadV: null, loadCheckedAt: null, hourMeter: null, plateNo: null, inspectDate: null, lastVisit: null, unregistered: true });
+      } else if (units.length < (parseInt(r.unit_count, 10) || 0)) {
+        // 등록된 장비가 관리 대수(unit_count)보다 적으면 남은 자리를 '미등록 호기'로 만든다 (현장 앱 첫 방문 저장 시 실서버에 등록됨)
+        var cnt2 = Math.min(parseInt(r.unit_count, 10) || 0, 50);
+        for (var k2 = units.length; k2 < cnt2; k2++) units.push({ id: r.id + '-u' + (k2 + 1), code: '미등록 ' + pad2(k2 + 1), model: '장비 미등록', qr: '', power: 'ev', fuel: null, loadV: null, loadCheckedAt: null, hourMeter: null, plateNo: null, inspectDate: null, lastVisit: null, unregistered: true });
       }
+      // 실서버에 등록된 장비는 unit_count보다 적어도 그대로 표시하고, unit_count를 넘는 미등록 자리는 만들지 않는다
       var sv = visBySite[r.id] || [];
       if (sv.length) units.forEach(function (u) { if (!u.lastVisit) u.lastVisit = kstDate(parseISO(sv[0].at)); });
       sites.push({
@@ -1887,34 +1948,70 @@
         units: units
       });
     });
-    state = { version: 2, mode: 'supabase', updatedAt: now, sites: sites, visits: visits };
+    state = { version: 2, mode: 'supabase', updatedAt: now, sites: sites, visits: visits, serverCounts: { sites: data.sites.length, equipment: data.equipment.length, visits: data.visits.length } };
   }
 
-  function connectSupabase(silent) {
-    var url = normalizeUrl($('sbUrl').value);
-    var key = $('sbKey').value.trim();
-    if (!url || !key) {
-      setSbStatus('Supabase URL과 Anon Key를 모두 입력해 주세요.', 'err');
-      if (!silent) toast('Supabase URL과 Anon Key를 입력해 주세요', 'warn');
-      return;
+  /* 헤더 LIVE 배지 — 실제 GET 응답 코드(200)를 받았을 때만 'LIVE · 실서버 연결됨'을 표시한다 */
+  function setLiveUi() {
+    var chip = $('liveChip'), txt = $('liveTxt'), dot = $('liveDot');
+    if (!chip || !txt) return;
+    var cls = 'live', text = 'LIVE · 실서버 연결됨', ko = true, title = '';
+    if (state && state.mode === 'supabase' && sbNet.status === 'ok') {
+      cls = 'live'; text = 'LIVE · 실서버 연결됨';
+      title = '실서버 연결됨' + (sbNet.http ? ' · HTTP ' + sbNet.http.sites + '/' + sbNet.http.equipment + '/' + sbNet.http.visits : '') + ' · ' + (rtMode === 'ws' ? 'WebSocket 실시간 + 5초 폴백 폴링' : '5초 폴백 폴링');
+    } else if (cfg.url && cfg.key && cfg.enabled && (sbNet.status === 'connecting' || sbNet.status === 'idle')) {
+      cls = 'live waiting'; text = '실서버 연결 확인 중…'; title = cfg.url;
+    } else if (cfg.url && cfg.key && cfg.enabled) {
+      cls = 'live off'; text = '오프라인 · 재연결 중';
+      title = '연결 실패: ' + (sbNet.err || '-') + (sbNet.lastOkAt ? ' · 마지막 연결 ' + kstTime(sbNet.lastOkAt) : '');
+    } else {
+      cls = 'live local'; text = '로컬 모드'; ko = false; title = '실서버 연결 없음 (로컬 데모/주소록 데이터)';
     }
-    if (!/^https:\/\//i.test(url)) { setSbStatus('Supabase URL은 https:// 로 시작해야 합니다.', 'err'); return; }
+    chip.className = cls;
+    chip.setAttribute('title', title);
+    txt.textContent = text;
+    txt.className = ko ? 'ko' : '';
+    if (dot) dot.className = 'live-dot' + (cls === 'live' ? ' sm' : '');
+  }
+
+  function connectSupabase(silent, preset) {
+    var urlEl = $('sbUrl'), keyEl = $('sbKey');
+    var url = normalizeUrl(preset ? preset.url : (urlEl ? urlEl.value : cfg.url));
+    var key = String(preset ? (preset.key || '') : (keyEl ? keyEl.value : cfg.key) || '').trim();
+    if (!url || !key) {
+      setSbStatus('Supabase URL과 Key를 모두 입력해 주세요.', 'err');
+      if (!silent) toast('Supabase URL과 Key를 입력해 주세요', 'warn');
+      return Promise.resolve(false);
+    }
+    if (!/^https:\/\//i.test(url)) { setSbStatus('Supabase URL은 https:// 로 시작해야 합니다.', 'err'); return Promise.resolve(false); }
     cfg.url = url; cfg.key = key; cfg.enabled = true;
+    cfg.mode = (url === SB_DEFAULT.url && key === SB_DEFAULT.key) ? 'default' : 'custom';
     saveCfg();
-    setSbStatus('연결 확인 중...');
-    fetchSupabaseAll().then(function (data) {
+    sbNet.status = 'connecting'; sbNet.lastTryAt = Date.now();
+    setLiveUi();
+    setSbStatus('연결 확인 중... · ' + cfg.url);
+    if (urlEl) urlEl.value = cfg.url;
+    if (keyEl) keyEl.value = cfg.key;
+    return fetchSupabaseAll().then(function (data) {
+      sbNet.status = 'ok'; sbNet.http = data.http; sbNet.lastOkAt = Date.now(); sbNet.err = '';
       applySupabaseData(data);
       rtMode = 'rest';
-      setSbStatus('연결 성공 · sites ' + data.sites.length + ' · equipment ' + data.equipment.length + ' · visits ' + data.visits.length + ' · REST 폴링 대기', 'ok');
-      toast('Supabase 연결 완료 · ' + state.sites.length + '개 업체');
+      setSbStatus('LIVE · 실서버 연결됨 · HTTP ' + data.http.sites + '/' + data.http.equipment + '/' + data.http.visits + ' · sites ' + data.sites.length + ' · equipment ' + data.equipment.length + ' · visits ' + data.visits.length + ' · ' + (cfg.mode === 'default' ? '기본 실서버' : '직접 입력'), 'ok');
+      if (!silent) toast('실서버 연결 완료 · ' + state.sites.length + '개 업체');
       if (ui.drawerSiteId && !state.sites.some(function (s) { return s.id === ui.drawerSiteId; })) closeDrawer();
       renderAll();
       updateModalStatuses();
       startRealtime();
       saveCfg();
+      setLiveUi();
+      return true;
     }).catch(function (err) {
-      setSbStatus('연결 실패: ' + (err && err.message ? err.message : err) + ' — URL·Anon Key와 supabase-schema.sql 실행 여부를 확인하세요.', 'err');
-      if (!silent) toast('Supabase 연결 실패', 'err');
+      sbNet.status = 'fail'; sbNet.err = (err && err.message) ? err.message : String(err);
+      if (err && err.http) sbNet.http = err.http;
+      setLiveUi();
+      setSbStatus('연결 실패: ' + sbNet.err + ' — URL·Key와 supabase-schema.sql 실행 여부를 확인하세요.', 'err');
+      if (!silent) toast('실서버 연결 실패', 'err');
+      return false;
     });
   }
 
@@ -1940,38 +2037,48 @@
   function syncSupabase() {
     if (state.mode !== 'supabase' || rtSyncBusy || !cfg.url || !cfg.key) return;
     rtSyncBusy = true;
+    sbNet.lastTryAt = Date.now();
     fetchSupabaseAll().then(function (data) {
       rtSyncBusy = false;
+      sbNet.status = 'ok'; sbNet.http = data.http; sbNet.lastOkAt = Date.now(); sbNet.err = '';
       if (state.mode !== 'supabase') return;
       applySupabaseData(data);
       if (ui.drawerSiteId && !state.sites.some(function (s) { return s.id === ui.drawerSiteId; })) closeDrawer();
       renderAll();
-      setSbStatus('실시간 동기화됨 · sites ' + data.sites.length + ' · equipment ' + data.equipment.length + ' · visits ' + data.visits.length + ' · ' + (rtMode === 'ws' ? 'WebSocket + 10초 안전 폴링' : 'REST 폴링 10초'), 'ok');
+      setSbStatus('실시간 동기화됨 · HTTP ' + data.http.sites + '/' + data.http.equipment + '/' + data.http.visits + ' · sites ' + data.sites.length + ' · equipment ' + data.equipment.length + ' · visits ' + data.visits.length + ' · ' + (rtMode === 'ws' ? 'WebSocket + 5초 안전 폴링' : 'REST 폴링 5초'), 'ok');
+      setLiveUi();
     }).catch(function (err) {
       rtSyncBusy = false;
-      setSbStatus('동기화 실패: ' + (err && err.message ? err.message : err) + ' — 마지막으로 받은 데이터를 유지합니다', 'err');
+      sbNet.status = 'fail'; sbNet.err = (err && err.message) ? err.message : String(err);
+      if (err && err.http) sbNet.http = err.http;
+      setLiveUi();
+      setSbStatus('동기화 실패: ' + sbNet.err + ' — 마지막으로 받은 데이터를 유지합니다 (5초마다 재시도)', 'err');
     });
   }
 
   function startRealtime() {
     stopRealtime();
     rtMode = 'rest';
+    sbNet.ws = 'connecting';
     loadSupabaseJs().then(function (lib) {
       if (state.mode !== 'supabase') return;
-      if (!lib || !lib.createClient) { rtMode = 'rest'; return; }
+      if (!lib || !lib.createClient) { rtMode = 'rest'; sbNet.ws = 'err'; return; }
       try {
         sbClient = lib.createClient(cfg.url, cfg.key, { auth: { persistSession: false, autoRefreshToken: false } });
         ['sites', 'equipment', 'visits'].forEach(function (tbl) {
           sbClient.channel('forkcare-tv-' + tbl)
             .on('postgres_changes', { event: '*', schema: 'public', table: tbl }, function () { scheduleSync(300); })
-            .subscribe();
+            .subscribe(function (st) {
+              if (st === 'SUBSCRIBED') { if (sbNet.ws !== 'ok') { sbNet.ws = 'ok'; rtMode = 'ws'; setLiveUi(); } }
+              else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') { sbNet.ws = 'err'; rtMode = 'rest'; setLiveUi(); }
+            });
         });
-        rtMode = 'ws';
-      } catch (e) { rtMode = 'rest'; }
+      } catch (e) { rtMode = 'rest'; sbNet.ws = 'err'; }
     });
+    // 폴백 주기 폴링 — 5초마다 REST로 전체를 다시 읽어 화면에 반영한다 (WebSocket이 막혀도 5초 내 반영)
     rtPollTimer = setInterval(function () {
       if (state.mode === 'supabase' && document.visibilityState !== 'hidden') scheduleSync(0);
-    }, 10000);
+    }, 5000);
   }
   function stopRealtime() {
     clearInterval(rtPollTimer); rtPollTimer = null;
@@ -1979,20 +2086,30 @@
     rtSyncBusy = false;
     if (sbClient) { try { sbClient.removeAllChannels(); } catch (e) {} sbClient = null; }
     rtMode = '';
+    sbNet.ws = 'none';
   }
 
   function disconnectSupabase() {
     stopRealtime();
     cfg.enabled = false;
+    cfg.mode = 'local';
     saveCfg();
+    sbNet.status = 'idle'; sbNet.http = null;
     var saved = loadSavedState();
     state = saved && saved.mode !== 'supabase' ? saved : buildSeedState();
     saveState();
     if (ui.drawerSiteId) closeDrawer();
     renderAll();
-    setSbStatus('로컬 모드로 되돌렸습니다 (입력한 키는 남아 있음 · 다시 "연결 테스트"로 연결)', 'ok');
+    setLiveUi();
+    setSbStatus('로컬 모드로 되돌렸습니다 (실서버 연결 안 함 · 다시 연결하려면 "기본 실서버" 또는 "연결 테스트")', 'ok');
     updateModalStatuses();
     toast('로컬 모드로 되돌렸습니다');
+  }
+  function useDefaultSupabase() {
+    var u = $('sbUrl'), k = $('sbKey');
+    if (u) u.value = SB_DEFAULT.url;
+    if (k) k.value = SB_DEFAULT.key;
+    return connectSupabase(false, SB_DEFAULT);
   }
 
   function pushSupabaseVisit(site, visit) {
@@ -2151,6 +2268,7 @@
     // Supabase
     $('btnSbTest').addEventListener('click', function () { connectSupabase(false); });
     $('btnSbDisconnect').addEventListener('click', disconnectSupabase);
+    if ($('btnSbDefault')) $('btnSbDefault').addEventListener('click', useDefaultSupabase);
     $('btnFieldImport').addEventListener('click', function () { importFieldApp(false); });
   }
 
@@ -2213,16 +2331,25 @@
       if (document.visibilityState === 'visible') { tick(); if (state.mode === 'supabase') scheduleSync(0); }
     });
 
-    // 자동 재연결 (이전에 Supabase 연결 상태였고 키가 저장돼 있으면)
+    // 자동 재연결 (저장된 설정이 없으면 내장 실서버 기본값으로 자동 연결)
     if (cfg.url && cfg.key && cfg.enabled) {
-      $('sbUrl').value = cfg.url;
-      $('sbKey').value = cfg.key;
+      if ($('sbUrl')) $('sbUrl').value = cfg.url;
+      if ($('sbKey')) $('sbKey').value = cfg.key;
       connectSupabase(true);
+    } else {
+      setLiveUi();
     }
+    // 실서버 연결이 끊기면 8초마다 조용히 다시 연결 시도
+    clearInterval(sbRetryTimer);
+    sbRetryTimer = setInterval(function () {
+      if (cfg.url && cfg.key && cfg.enabled && state.mode !== 'supabase' && !rtSyncBusy) connectSupabase(true);
+    }, 8000);
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용)
     window.__forkcareTV = {
-      version: '1.2',
+      version: '1.3',
+      getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
+      liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },
       adminMode: ADMIN_MODE,
       readOnly: true,
       getState: function () { return state; },

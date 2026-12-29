@@ -704,3 +704,14 @@
 .eng-val.blue{background:#E8F1FF;color:#1548BC}
 .eng-val.gray{background:#EEF1F5;color:#64748B}
 .pill.eng-pill{background:#FFF1E0;color:#B45309}
+
+/* ── v1.4: 실서버 LIVE 배지 · 현장 메모 입력 ── */
+.live-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px 2px 6px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:-.1px;background:#E8F6EE;color:#15803D;white-space:nowrap}
+.live-badge i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.live-badge.ok i{box-shadow:0 0 0 3px rgb(21 160 90/.18)}
+.live-badge.syncing{background:#EEF4FF;color:#1B5CE5}
+.live-badge.off{background:#FDECEC;color:#B91C1C}
+.live-badge.local{background:#EEF1F5;color:#5B6675}
+.memo-input{width:100%;box-sizing:border-box;border:1.5px solid #DCE4EE;border-radius:12px;padding:11px 13px;font:inherit;font-size:14px;font-weight:700;color:#16202C;background:#fff;-webkit-appearance:none;appearance:none}
+.memo-input::placeholder{color:#9AA6B5;font-weight:600}
+.memo-input:focus{outline:none;border-color:#1B5CE5;box-shadow:0 0 0 3px rgb(27 92 229/.12)}

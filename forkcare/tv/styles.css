@@ -692,3 +692,18 @@
   .dv-eng-line b{color:#FCD34D;font-weight:800}
   .dv-eng-line .eh{font-family:'JBMono';color:#FCD34D;font-weight:800}
   .dv-water.zero{color:#94A3B8;background:rgba(148,163,184,.1);border-color:rgba(148,163,184,.3)}
+
+/* ── TV v1.3: 실서버 연결 상태(LIVE · 실서버 연결됨 / 오프라인) · 비어 있는 실데이터 안내 ── */
+.live.off{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.55);box-shadow:0 0 18px rgba(239,68,68,.14)}
+.live.off .live-dot{background:#EF4444;box-shadow:0 0 0 5px rgba(239,68,68,.2);animation:none}
+.live.off span{color:#FCA5A5}
+.live.waiting{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.55);box-shadow:0 0 18px rgba(245,158,11,.14)}
+.live.waiting .live-dot{background:#F59E0B;box-shadow:0 0 0 5px rgba(245,158,11,.2)}
+.live.waiting span{color:#FCD34D}
+.live.local{background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.5);box-shadow:none}
+.live.local .live-dot{background:#94A3B8;box-shadow:none;animation:none}
+.live.local span{color:#CBD5E1}
+.live span.ko{font-family:inherit;font-size:14.5px;letter-spacing:-.2px;font-weight:800}
+.frow.fempty{justify-content:center;color:#94A3B8;font-size:13.5px;font-weight:700;text-align:center;height:auto;min-height:96px;line-height:1.5;padding:12px 16px;border:1px dashed rgba(148,163,184,.28);border-radius:10px}
+.du-row.unreg{border-style:dashed;opacity:.86}
+.du-row.unreg .du-id span{color:#94A3B8}
