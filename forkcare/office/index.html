@@ -65,6 +65,7 @@
     <nav class="tabs" id="tabs" aria-label="화면 전환">
       <button type="button" data-tab="ledger" class="on">장비·업체 대장</button>
       <button type="button" data-tab="parser">한 칸 붙여넣기</button>
+      <button type="button" data-tab="diesel">디젤 · 정기검사</button>
     </nav>
 
     <div class="sp"></div>
@@ -216,6 +217,55 @@
       </div>
 
       <aside class="detail docked panel" id="dockDetail" aria-label="업체 카드 · 장비 교환 이력"></aside>
+    </section>
+
+    <!-- TAB 3 · 디젤 · 정기검사 대장 -->
+    <section id="tab-diesel" class="tabpane hidden">
+      <div class="diesel panel">
+        <div class="dz-head">
+          <div class="dz-ttl"><i class="dot"></i>디젤 정기검사 대장</div>
+          <span class="dz-sub">운용 중 디젤 장비의 정기검사일 · 번호판 · 가동시간을 한 화면에서 조회·수정합니다</span>
+          <span class="sp"></span>
+          <button type="button" id="btnDieselAdd" class="btn btn-out">+ 디젤 장비 투입</button>
+          <button type="button" id="dXlsx" class="btn btn-green" title="디젤 정기검사 대장을 결재용 엑셀(.xlsx)로 저장">📥 디젤 검사 대장 엑셀</button>
+        </div>
+
+        <div class="d-kpis" id="dKpis" aria-label="디젤 정기검사 요약"></div>
+
+        <div class="dz-toolbar">
+          <div class="seg dseg" id="dStatusSeg" role="tablist" aria-label="검사 상태 필터">
+            <button type="button" data-dstatus="all" class="on">전체 <b id="dcnt-all">0</b></button>
+            <button type="button" data-dstatus="overdue">초과 <b id="dcnt-overdue">0</b></button>
+            <button type="button" data-dstatus="soon">임박 <b id="dcnt-soon">0</b></button>
+            <button type="button" data-dstatus="ok">여유 <b id="dcnt-ok">0</b></button>
+            <button type="button" data-dstatus="none">미입력 <b id="dcnt-none">0</b></button>
+          </div>
+          <select id="dMakerSel" class="ctl d-maker" aria-label="제조사 필터"></select>
+          <select id="dRegionSel" class="ctl d-region" aria-label="시·군·구 필터"></select>
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+            <input id="dQInput" type="text" autocomplete="off" placeholder="모델 · 번호판 · 업체 · 차대번호 검색" aria-label="디젤 검색">
+          </div>
+        </div>
+
+        <div class="dz-listhead">
+          <span class="cnt" id="dListCount"></span>
+          <span class="sp"></span>
+          <span class="hint">번호판 · 정기검사일 · 가동시간을 고치고 <kbd>Enter</kbd> 또는 「저장」 · 행 클릭 → 장비 상세 연동</span>
+        </div>
+
+        <div class="dcolhead" id="dColHead">
+          <button type="button" class="dsort" data-dsort="company">업체명</button>
+          <span>시·군·구</span>
+          <button type="button" class="dsort" data-dsort="model">호기 / 모델 · 차대번호</button>
+          <span>번호판</span>
+          <button type="button" class="dsort" data-dsort="inspect">정기검사일</button>
+          <button type="button" class="dsort on" data-dsort="dday">D-day <i>▲</i></button>
+          <button type="button" class="dsort" data-dsort="hours">가동시간(hr)</button>
+          <span></span>
+        </div>
+        <div class="dlist" id="dList" role="list"></div>
+      </div>
     </section>
   </main>
 

@@ -30,6 +30,7 @@
   var TAG_FILTERS = ['S/S', 'F/M', '덧발1500', '다운트랜스', '단상충전기', '로테이팅포크', '소화기', '도색'];
   var CYCLE_PRESETS = [15, 30, 45, 60];
   var DEFAULT_CYCLE = 30;
+  var D_SOON_DAYS = 30;
   var ARCHIVE_NAME = '(보관) 철수·교환 장비';
   var ARCHIVE_MARK = 'forkcare-office-archive';
   var SAMPLE_LINES = [
@@ -70,6 +71,12 @@
     return list.map(function (o) {
       return '<option value="' + esc(o) + '"' + (String(o) === String(cur) ? ' selected' : '') + '>' + esc(o) + '</option>';
     }).join('');
+  }
+  // 차종 선택 — 저장 값(value)은 기존 '전동'/'엔진' 호환 그대로 두고, 표시만 '디젤'로 통일
+  function kindOpts(cur) {
+    var k = cur === '엔진' ? '엔진' : '전동';
+    return '<option value="전동"' + (k === '전동' ? ' selected' : '') + '>전동</option>' +
+      '<option value="엔진"' + (k === '엔진' ? ' selected' : '') + '>디젤</option>';
   }
   function splitTags(s) {
     return String(s || '').split(/[,\uFF0C]/).map(function (x) { return x.trim(); }).filter(Boolean);
@@ -183,6 +190,7 @@
     ui: {
       tab: 'ledger', kind: 'all', region: 'all', q: '', tag: 'all',
       includeHistory: true, showEnded: false,
+      diesel: { status: 'all', maker: 'all', region: 'all', q: '', sortKey: 'dday', sortDir: 'asc' },
       month: '', parseTarget: '', parsed: null, drawerCompany: null, modal: null
     }
   };
@@ -704,7 +712,7 @@
     els.gateLockTitle.textContent = (d && d.notice_msg) || '일시적으로 사용이 중지되었습니다';
   }
   function clearAppDom() {
-    ['kpis', 'mlist', 'mbody', 'pRows', 'dockDetail', 'drawer', 'modal', 'msum'].forEach(function (id) {
+    ['kpis', 'mlist', 'mbody', 'pRows', 'dockDetail', 'drawer', 'modal', 'msum', 'dList', 'dKpis'].forEach(function (id) {
       var e = document.getElementById(id); if (e) e.innerHTML = '';
     });
     if (els.drawerWrap) els.drawerWrap.classList.add('hidden');
@@ -823,7 +831,8 @@
       'listCount', 'mlist', 'mPrev', 'mNext', 'mLabel', 'msum', 'nrMachine', 'nrDate', 'nrAdd', 'nrLiters', 'nrTech', 'nrPlug',
       'nrInspect', 'nrPlate', 'nrMemo', 'mbody', 'mFootCnt', 'savedTag', 'pasteArea', 'pTarget', 'pKeepOld', 'pExample',
       'pClear', 'pParse', 'pSum', 'pRegister', 'pColHead', 'pRows', 'dockDetail', 'drawerWrap', 'drawerBg', 'drawer',
-      'modalWrap', 'modalBg', 'modal', 'toast', 'techListDl'].forEach(function (id) {
+      'modalWrap', 'modalBg', 'modal', 'toast', 'techListDl',
+      'dKpis', 'dStatusSeg', 'dMakerSel', 'dRegionSel', 'dQInput', 'dListCount', 'dList', 'dColHead', 'dXlsx', 'btnDieselAdd'].forEach(function (id) {
       els[id] = document.getElementById(id);
     });
   }
@@ -1012,6 +1021,203 @@
       return;
     }
     els.mlist.innerHTML = rows.map(machineRowHTML).join('') + phs.map(placeholderRowHTML).join('');
+  }
+
+  /* ───────────── 디젤 · 정기검사 대장 탭 ───────────── */
+  var D_SORT_LABEL = { company: '업체명', model: '호기 / 모델 · 차대번호', inspect: '정기검사일', dday: 'D-day', hours: '가동시간(hr)' };
+  function daysUntil(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return null;
+    var p = String(iso).split('-'), t = todayStr().split('-');
+    var a = Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var b = Date.UTC(Number(t[0]), Number(t[1]) - 1, Number(t[2]));
+    return Math.round((a - b) / 86400000);
+  }
+  function dieselInspectState(eq) {
+    var dd = daysUntil(eq && eq.inspectDate);
+    if (dd == null) return { dday: null, status: 'none', badge: '미입력', label: '미입력' };
+    if (dd < 0) return { dday: dd, status: 'overdue', badge: '초과', label: (-dd) + '일 초과' };
+    if (dd <= D_SOON_DAYS) return { dday: dd, status: 'soon', badge: '임박', label: 'D-' + dd };
+    return { dday: dd, status: 'ok', badge: '여유', label: 'D-' + dd };
+  }
+  // 운용 중 디젤 장비 — fuel_type 이 diesel·engine 어느 쪽이어도 viewEq 에서 kind='엔진' 으로 집계된다
+  function dieselEqs() {
+    return activeEqs().filter(function (v) { return v.kind === '엔진'; });
+  }
+  function dieselMatch(v, st) {
+    var c = v.site || {};
+    var s = dieselInspectState(v);
+    if (st.status !== 'all' && s.status !== st.status) return false;
+    if (st.maker !== 'all' && (v.maker || '미상') !== st.maker) return false;
+    if (st.region !== 'all' && (c.regKey || '기타|미지정') !== st.region) return false;
+    var q = String(st.q || '').trim().toLowerCase();
+    if (q) {
+      var hay = [c.name, c.region, c.district, c.sido, c.sigungu, c.address, v.maker, v.model, v.serial, v.code, v.mast, v.plateNo, v.tech].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+  function dieselSortFn(a, b) {
+    var st = S.ui.diesel;
+    var ka = dieselInspectState(a), kb = dieselInspectState(b);
+    function byName() { return String((a.site && a.site.name) || '').localeCompare(String((b.site && b.site.name) || ''), 'ko'); }
+    function byModel() { return (String(a.maker || '') + ' ' + String(a.model || '')).localeCompare(String(b.maker || '') + ' ' + String(b.model || ''), 'ko') || String(a.serial || '').localeCompare(String(b.serial || '')); }
+    var r = 0;
+    if (st.sortKey === 'company') r = byName();
+    else if (st.sortKey === 'model') r = byModel();
+    else if (st.sortKey === 'inspect') {
+      if (ka.dday == null && kb.dday == null) r = 0;
+      else if (ka.dday == null) r = 1;
+      else if (kb.dday == null) r = -1;
+      else r = ka.dday - kb.dday;
+    } else if (st.sortKey === 'hours') {
+      var ha = a.hourMeter, hb = b.hourMeter;
+      if (ha == null && hb == null) r = 0;
+      else if (ha == null) r = 1;
+      else if (hb == null) r = -1;
+      else r = ha - hb;
+    } else {
+      var ord = { overdue: 0, soon: 1, ok: 2, none: 3 };
+      r = (ord[ka.status] - ord[kb.status]) || ((ka.dday == null ? 9e9 : ka.dday) - (kb.dday == null ? 9e9 : kb.dday));
+    }
+    if (st.sortDir === 'desc') r = -r;
+    if (r) return r;
+    return byName() || byModel();
+  }
+  function dieselSortBy(key) {
+    var st = S.ui.diesel;
+    if (st.sortKey === key) st.sortDir = st.sortDir === 'asc' ? 'desc' : 'asc';
+    else { st.sortKey = key; st.sortDir = 'asc'; }
+    renderDiesel();
+  }
+  function fillDieselSelects(all) {
+    var st = S.ui.diesel;
+    var makers = {}, mlist = [];
+    all.forEach(function (v) { var k = v.maker || '미상'; if (!makers[k]) { makers[k] = 1; mlist.push(k); } });
+    mlist.sort(function (a, b) { return a.localeCompare(b, 'ko'); });
+    if (st.maker !== 'all' && !makers[st.maker]) st.maker = 'all';
+    els.dMakerSel.innerHTML = '<option value="all">제조사 전체</option>' + mlist.map(function (m) {
+      return '<option value="' + esc(m) + '"' + (m === st.maker ? ' selected' : '') + '>' + esc(m) + '</option>';
+    }).join('');
+    els.dMakerSel.value = st.maker;
+    var regs = {}, rlist = [];
+    all.forEach(function (v) {
+      var c = v.site || {}; var k = c.regKey || '기타|미지정';
+      if (!regs[k]) { regs[k] = { k: k, label: c.regLabel || '지역 미지정' }; rlist.push(regs[k]); }
+    });
+    rlist.sort(function (a, b) { return a.label.localeCompare(b.label, 'ko'); });
+    if (st.region !== 'all' && !regs[st.region]) st.region = 'all';
+    els.dRegionSel.innerHTML = '<option value="all">시·군·구 전체</option>' + rlist.map(function (r) {
+      return '<option value="' + esc(r.k) + '"' + (r.k === st.region ? ' selected' : '') + '>' + esc(r.label) + '</option>';
+    }).join('');
+    els.dRegionSel.value = st.region;
+    if (document.activeElement !== els.dQInput) els.dQInput.value = st.q;
+  }
+  function dieselRowHTML(v) {
+    var c = v.site || {};
+    var st = dieselInspectState(v);
+    var badgeTxt = st.status === 'overdue' ? st.label : (st.status === 'none' ? '미입력' : st.label + ' ' + st.badge);
+    var maker = v.maker ? '<span class="maker">' + esc(v.maker) + '</span>' : '';
+    var mast = v.mast ? '<span class="mast">' + esc(v.mast) + '</span>' : '';
+    var serial = v.serial || v.code || '–';
+    var codeTxt = (v.code && v.serial && v.code !== v.serial) ? '<span>· 호기 ' + esc(v.code) + '</span>' : '';
+    var hrs = (v.hourMeter != null && isFinite(Number(v.hourMeter))) ? String(Math.round(Number(v.hourMeter))) : '';
+    return '<div class="drow" data-deq="' + esc(v.id) + '" data-dstate="' + st.status + '" tabindex="0" role="listitem" aria-label="' + esc((c.name || '') + ' ' + (v.maker || '') + ' ' + (v.model || '')) + '">' +
+      '<div class="d-company"><b title="' + esc(c.name || '') + '">' + esc(c.name || '–') + '</b><small>담당 ' + esc(v.tech || '–') + '</small></div>' +
+      '<div class="d-region" title="' + esc(c.regLabel || '') + '">' + esc(c.regLabel || '–') + '</div>' +
+      '<div class="d-dev">' +
+        '<div class="l1"><span class="kind eng">디젤</span>' + maker + '<b class="model" title="' + esc(v.model || '') + '">' + esc(v.model || '(모델 미상)') + '</b>' + mast + '</div>' +
+        '<div class="l2"><span class="serial">' + esc(serial) + '</span>' + codeTxt + '</div>' +
+      '</div>' +
+      '<input class="ctl d-plate" type="text" value="' + esc(v.plateNo || '') + '" placeholder="번호판" aria-label="번호판">' +
+      '<input class="ctl d-insp" type="date" value="' + esc(v.inspectDate || '') + '" aria-label="정기검사일">' +
+      '<div class="d-dday"><span class="dbadge ' + st.status + '" title="' + esc(st.badge) + '">' + esc(badgeTxt) + '</span></div>' +
+      '<input class="ctl d-hrs" type="number" min="0" step="1" value="' + esc(hrs) + '" placeholder="hr" aria-label="가동시간(hr)">' +
+      '<button type="button" class="btn btn-pri sm d-save" data-dsave="' + esc(v.id) + '" title="번호판 · 정기검사일 · 가동시간 저장">저장</button>' +
+      '</div>';
+  }
+  function renderDiesel() {
+    if (!els.dKpis || !els.dList) return;
+    var st = S.ui.diesel;
+    var all = dieselEqs();
+    var stats = { total: all.length, overdue: 0, soon: 0, ok: 0, none: 0 };
+    all.forEach(function (v) { stats[dieselInspectState(v).status]++; });
+    [['all', stats.total], ['overdue', stats.overdue], ['soon', stats.soon], ['ok', stats.ok], ['none', stats.none]].forEach(function (p) {
+      var el = document.getElementById('dcnt-' + p[0]);
+      if (el) el.textContent = p[1];
+    });
+    $$('#dStatusSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.dstatus === st.status); });
+    els.dKpis.innerHTML = [
+      { cls: 'total', lab: '디젤 총 대수', val: stats.total, unit: '대', sub: '운용 중 디젤 장비' },
+      { cls: 'overdue', lab: '검사 초과', val: stats.overdue, unit: '대', sub: '기한 지남 · 즉시 검사' },
+      { cls: 'soon', lab: '30일 이내 임박', val: stats.soon, unit: '대', sub: 'D-0 ~ D-30' },
+      { cls: 'none', lab: '미입력', val: stats.none, unit: '대', sub: '정기검사일 없음' }
+    ].map(function (c) {
+      return '<div class="dkpi ' + c.cls + '" data-dkpi="' + c.cls + '">' +
+        '<span class="dk-lab">' + esc(c.lab) + '</span>' +
+        '<span class="dk-val">' + c.val + '<i>' + c.unit + '</i></span>' +
+        '<span class="dk-sub">' + esc(c.sub) + '</span></div>';
+    }).join('');
+    fillDieselSelects(all);
+    $$('#dColHead .dsort').forEach(function (b) {
+      var k = b.dataset.dsort;
+      var on = k === st.sortKey;
+      b.classList.toggle('on', on);
+      b.innerHTML = esc(D_SORT_LABEL[k] || k) + (on ? ' <i>' + (st.sortDir === 'desc' ? '▼' : '▲') + '</i>' : '');
+    });
+    var rows = all.filter(function (v) { return dieselMatch(v, st); }).sort(dieselSortFn);
+    els.dListCount.innerHTML = '표시 <b>' + rows.length + '</b>대 / 디젤 <b>' + stats.total + '</b>대 · 초과 ' + stats.overdue + ' · 임박 ' + stats.soon + ' · 여유 ' + stats.ok + ' · 미입력 ' + stats.none;
+    els.dList.innerHTML = rows.length
+      ? rows.map(dieselRowHTML).join('')
+      : '<div class="empty">조건에 맞는 디젤 장비가 없습니다.<br>필터를 줄이거나 「+ 디젤 장비 투입」으로 등록하세요.</div>';
+  }
+  function dieselRowByEq(id) {
+    var rows = $$('#dList .drow');
+    for (var i = 0; i < rows.length; i++) if (rows[i].dataset.deq === id) return rows[i];
+    return null;
+  }
+  function saveDieselRow(id) {
+    if (S.busy) return;
+    var row = dieselRowByEq(id);
+    var eq = eqById(id);
+    if (!row || !eq) return;
+    var plateEl = row.querySelector('.d-plate'), inspEl = row.querySelector('.d-insp'), hrsEl = row.querySelector('.d-hrs');
+    var plate = plateEl ? plateEl.value.trim() : '';
+    var insp = inspEl ? inspEl.value : '';
+    if (insp && !/^\d{4}-\d{2}-\d{2}$/.test(insp)) { toast('정기검사일을 확인하세요'); return; }
+    var hrsRaw = hrsEl ? String(hrsEl.value || '').trim() : '';
+    var hrs = null;
+    if (hrsRaw !== '') {
+      if (!isFinite(Number(hrsRaw)) || Number(hrsRaw) < 0) { toast('가동시간은 0 이상의 숫자로 입력하세요'); if (hrsEl) hrsEl.focus(); return; }
+      hrs = Math.round(Number(hrsRaw));
+    }
+    var patch = { plate_no: plate, inspection_date: insp || null, hour_meter: hrs };
+    var btn = row.querySelector('.d-save'); if (btn) btn.disabled = true;
+    S.busy = true;
+    apiPatchEquipment(id, patch).then(function (updated) {
+      S.busy = false;
+      for (var i = 0; i < S.data.equipment.length; i++) {
+        if (S.data.equipment[i].id !== id) continue;
+        if (updated && typeof updated === 'object') { for (var k in updated) S.data.equipment[i][k] = updated[k]; }
+        else { for (var k2 in patch) S.data.equipment[i][k2] = patch[k2]; }
+        break;
+      }
+      rebuildViews();
+      renderAll();
+      var after = eqById(id) || eq;
+      var stt = dieselInspectState(after);
+      toast('디젤 검사 정보 저장 · ' + (after.model || '') + ' · ' + stt.label);
+    }).catch(function (err) {
+      S.busy = false;
+      var r2 = dieselRowByEq(id);
+      var b2 = r2 ? r2.querySelector('.d-save') : null;
+      if (b2) b2.disabled = false;
+      toast('저장 실패: ' + ((err && err.message) || err));
+    });
+  }
+  function exportDieselXlsx() {
+    if (!window.LiftCheckClosing || !window.LiftCheckClosing.downloadDieselLedger) { toast('엑셀 생성 모듈을 찾을 수 없습니다'); return; }
+    try { window.LiftCheckClosing.downloadDieselLedger(); }
+    catch (e) { toast('엑셀 생성 실패: ' + ((e && e.message) || e)); }
   }
 
   /* ───────────── 월별 증류수 · 정기점검 ───────────── */
@@ -1497,7 +1703,7 @@
     }).join('');
     if (!isEdit) sitesOpts += '<option value="__new__"' + (md.siteId === '__new__' ? ' selected' : '') + '>＋ 새 업체 즉시 등록…</option>';
     else if (eq.site && !eq.site.active) sitesOpts += '<option value="' + esc(eq.origSiteId) + '" selected>' + esc(eq.site.name) + ' · ' + esc(eq.site.regLabel) + '</option>';
-    var kind = eq ? eq.kind : '전동';
+    var kind = eq ? eq.kind : (md.kind || '전동');
     els.modal.className = 'modal md panel';
     els.modal.innerHTML =
       '<div class="m-head"><b>' + (isEdit ? '장비 정보 수정' : '신규 장비 투입') + '</b><span>' + (isEdit ? esc((eq.site ? eq.site.name : '') + ' · ' + (eq.serial || eq.code)) : '업체를 고르거나 새 업체를 바로 만들어 투입합니다') + '</span><span class="sp"></span><button type="button" class="x" data-close-modal aria-label="닫기">✕</button></div>' +
@@ -1522,7 +1728,7 @@
         '<label class="f">한 줄 붙여넣기 <span>(사무실 엑셀 한 칸 그대로 — 예: 7FB15-70351 V3 S/S(2단,3M,S/S,덧발1500) · 8FD25-61204 … 번호판 경북82바1234)</span>' +
           '<div class="inl"><input id="auLine" class="ctl" type="text" placeholder="모델-차대번호 옵션..." autocomplete="off"><button type="button" id="auParse" class="btn btn-out">파싱</button></div></label>' +
         '<div class="exgrid2">' +
-          '<label class="f">차종<select id="auKind" class="ctl">' + opts(['전동', '엔진'], kind) + '</select></label>' +
+          '<label class="f">차종<select id="auKind" class="ctl">' + kindOpts(kind) + '</select></label>' +
           '<label class="f">제조사<input id="auMaker" class="ctl" type="text" value="' + esc(eq ? eq.maker : '') + '" placeholder="예: NYK"></label>' +
           '<label class="f">모델명 *<input id="auModel" class="ctl" type="text" value="' + esc(eq ? eq.model : '') + '"></label>' +
           '<label class="f">마스트<input id="auMast" class="ctl" type="text" value="' + esc(eq ? eq.mast : '') + '" placeholder="2단 3M"></label>' +
@@ -1560,7 +1766,7 @@
         '<label class="f">새 장비 한 줄 붙여넣기 <span>(한 칸 그대로 — 예: 25.12.30교환 7FBR20-33055 V4 S/S (3단,4.5M))</span>' +
           '<div class="inl"><input id="exLine" class="ctl" type="text" value="' + esc(md.line || '') + '" placeholder="모델-차대번호 옵션..."><button type="button" id="exParse" class="btn btn-out">파싱</button></div></label>' +
         '<div class="exgrid">' +
-          '<label class="f">차종<select id="exKind" class="ctl">' + opts(['전동', '엔진'], md.kind || '전동') + '</select></label>' +
+          '<label class="f">차종<select id="exKind" class="ctl">' + kindOpts(md.kind || '전동') + '</select></label>' +
           '<label class="f">제조사<input id="exMaker" class="ctl" type="text" value="' + esc(md.maker || '') + '" placeholder="예: NYK"></label>' +
           '<label class="f">모델명 *<input id="exModel" class="ctl" type="text" value="' + esc(md.model || '') + '"></label>' +
           '<label class="f">마스트<input id="exMast" class="ctl" type="text" value="' + esc(md.mast || '') + '" placeholder="2단 3M"></label>' +
@@ -1664,10 +1870,10 @@
     S.ui.modal = { type: 'company', mode: mode, companyId: companyId || null };
     renderModal();
   }
-  function openUnitNewModal(siteId) {
+  function openUnitNewModal(siteId, presetKind) {
     var acts = activeCompanies();
     var sid = siteId || (acts.length ? acts[0].id : '__new__');
-    S.ui.modal = { type: 'unitNew', siteId: sid };
+    S.ui.modal = { type: 'unitNew', siteId: sid, kind: presetKind === '엔진' ? '엔진' : '전동' };
     renderModal();
   }
   function openUnitEditModal(eqId) {
@@ -2161,7 +2367,10 @@
     $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
     $('#tab-ledger').classList.toggle('hidden', tab !== 'ledger');
     $('#tab-parser').classList.toggle('hidden', tab !== 'parser');
+    var dt = document.getElementById('tab-diesel');
+    if (dt) dt.classList.toggle('hidden', tab !== 'diesel');
     if (tab === 'parser') { renderParserTab(); renderDockedDetail(); }
+    if (tab === 'diesel') renderDiesel();
   }
   var toastTimer = null;
   function toast(msg) {
@@ -2182,6 +2391,7 @@
     renderMonthly();
     renderParserTab();
     renderDockedDetail();
+    renderDiesel();
     if (S.ui.drawerCompany) renderDrawer();
     renderTechDatalist();
   }
@@ -2193,6 +2403,21 @@
       if (!t || !t.closest) return;
       var tb = t.closest('#tabs button');
       if (tb) { switchTab(tb.dataset.tab); return; }
+      var dsb = t.closest('#dStatusSeg button');
+      if (dsb) { S.ui.diesel.status = dsb.dataset.dstatus; renderDiesel(); return; }
+      var dso = t.closest('#dColHead .dsort');
+      if (dso) { dieselSortBy(dso.dataset.dsort); return; }
+      if (t.closest('#dXlsx')) { exportDieselXlsx(); return; }
+      if (t.closest('#btnDieselAdd')) { openUnitNewModal('', '엔진'); return; }
+      var dsv = t.closest('[data-dsave]');
+      if (dsv) { saveDieselRow(dsv.dataset.dsave); return; }
+      var drow = t.closest('.drow[data-deq]');
+      if (drow) {
+        if (t.closest('input,select,button')) return;
+        var dveq = eqById(drow.dataset.deq);
+        if (dveq) { S.ui.drawerCompany = dveq.origSiteId; renderDrawer(); }
+        return;
+      }
       var kb = t.closest('#kindSeg button');
       if (kb) { S.ui.kind = kb.dataset.kind; renderFilters(); renderList(); return; }
       var tc = t.closest('.tchip');
@@ -2241,6 +2466,25 @@
       if (tag === 'INPUT' || tag === 'SELECT') { e.preventDefault(); addVisitFromForm(); }
     });
     els.mbody.addEventListener('change', onVisitChange);
+    els.dMakerSel.addEventListener('change', function () { S.ui.diesel.maker = els.dMakerSel.value; renderDiesel(); });
+    els.dRegionSel.addEventListener('change', function () { S.ui.diesel.region = els.dRegionSel.value; renderDiesel(); });
+    els.dQInput.addEventListener('input', function () { S.ui.diesel.q = els.dQInput.value; renderDiesel(); });
+    els.dList.addEventListener('change', function (e) {
+      var r = e.target && e.target.closest ? e.target.closest('.drow') : null;
+      if (r) r.classList.add('dirty');
+    });
+    els.dList.addEventListener('input', function (e) {
+      var r = e.target && e.target.closest ? e.target.closest('.drow') : null;
+      if (r) r.classList.add('dirty');
+    });
+    els.dList.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var t = e.target;
+      if (!t || !t.closest || !t.closest('.d-plate, .d-insp, .d-hrs')) return;
+      e.preventDefault();
+      var r = t.closest('.drow');
+      if (r && r.dataset.deq) saveDieselRow(r.dataset.deq);
+    });
 
     els.pTarget.addEventListener('change', function () {
       S.ui.parseTarget = els.pTarget.value;
@@ -2382,6 +2626,10 @@
     summarizeMonth: summarizeMonth,
     monthVisits: monthVisits,
     buildVisitsCsv: buildVisitsCsv,
+    dieselEqs: dieselEqs,
+    dieselInspectState: dieselInspectState,
+    renderDiesel: renderDiesel,
+    exportDieselXlsx: exportDieselXlsx,
     parseLine: P.parseLine, parseRegion: P.parseRegion,
     approxCoords: approxCoords,
     isGated: function () { return !els.gate.hidden; },

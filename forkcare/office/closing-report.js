@@ -1030,6 +1030,177 @@
     return filename;
   }
 
+  /* ───────────────────────── 디젤 정기검사 대장 (단일 시트 · A4 가로 결재형) ───────────────────────── */
+  var DIESEL_SOON_DAYS = 30;
+  var DIESEL_SHEET = '디젤_정기검사_대장';
+  function dieselInspectState(eq, today) {
+    var iso = eq && eq.inspectDate;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return { dday: null, status: 'none', badge: '미입력', label: '미입력' };
+    var dd = Math.round((parseYmd(iso) - parseYmd(today || todayStr())) / 86400000);
+    if (dd < 0) return { dday: dd, status: 'overdue', badge: '초과', label: (-dd) + '일 초과' };
+    if (dd <= DIESEL_SOON_DAYS) return { dday: dd, status: 'soon', badge: '임박', label: 'D-' + dd };
+    return { dday: dd, status: 'ok', badge: '여유', label: 'D-' + dd };
+  }
+  function collectDiesel(S, today) {
+    var t = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? today : todayStr();
+    var eqs = (S.eqs || []).filter(function (e) {
+      return e.status === 'active' && e.site && e.site.active && !e.site.isArchive && e.kind === '엔진';
+    });
+    var stats = { total: eqs.length, overdue: 0, soon: 0, ok: 0, none: 0 };
+    var rows = eqs.map(function (e) {
+      var st = dieselInspectState(e, t);
+      stats[st.status]++;
+      return {
+        eq: e, site: e.site, siteName: e.site ? e.site.name : '–',
+        region: e.site ? (e.site.regLabel || e.site.region || '–') : '–',
+        machine: machineName(e), serial: machineId(e), plateNo: e.plateNo || '', inspectDate: e.inspectDate || '',
+        hourMeter: e.hourMeter, tech: e.tech || '–', dday: st.dday, status: st.status, badge: st.badge, label: st.label
+      };
+    });
+    var order = { overdue: 0, soon: 1, ok: 2, none: 3 };
+    rows.sort(function (a, b) {
+      return (order[a.status] - order[b.status])
+        || ((a.dday == null ? 9e9 : a.dday) - (b.dday == null ? 9e9 : b.dday))
+        || String(a.siteName).localeCompare(String(b.siteName), 'ko')
+        || String(a.machine).localeCompare(String(b.machine), 'ko');
+    });
+    return { rows: rows, stats: stats, today: t };
+  }
+  function buildDieselWorkbook(data) {
+    var st = new Styles();
+    function X(v, spec) { return { v: v, s: st.xf(spec) }; }
+    function strip(spec, on) {
+      if (!on) return spec;
+      var o = {}; for (var k in spec) o[k] = spec[k];
+      o.fill = PALETTE.stripe;
+      return o;
+    }
+    function addRow(sh, ht, cells) { sh.rows.push({ ht: ht, cells: cells || [] }); return sh.rows.length; }
+    function merge(sh, ref) { if (sh.merges.indexOf(ref) < 0) sh.merges.push(ref); }
+
+    var S = {
+      title: { size: 18, bold: true, color: PALETTE.navyD, h: 'left', v: 'center' },
+      info: { size: 10.5, bold: true, color: PALETTE.ink2, h: 'left', v: 'center', wrap: true },
+      infoSub: { size: 9.5, color: PALETTE.sub, h: 'left', v: 'center' },
+      apprHead: { size: 11, bold: true, color: PALETTE.white, fill: PALETTE.navy, border: 'medium', h: 'center', v: 'center' },
+      apprCell: { size: 10, color: PALETTE.ink, fill: PALETTE.white, border: 'medium', h: 'center', v: 'center' },
+      brandNote: { size: 9.5, bold: true, color: PALETTE.coral, h: 'right', v: 'center' },
+      band: { size: 11.5, bold: true, color: PALETTE.white, fill: PALETTE.band, h: 'left', v: 'center' },
+      th: { size: 10, bold: true, color: PALETTE.white, fill: PALETTE.head, border: 'thin', h: 'center', v: 'center', wrap: true },
+      td: { size: 10, color: PALETTE.ink, border: 'thin', h: 'left', v: 'center', wrap: true },
+      tdB: { size: 10, bold: true, color: PALETTE.ink2, border: 'thin', h: 'left', v: 'center', wrap: true },
+      tdC: { size: 10, color: PALETTE.ink, border: 'thin', h: 'center', v: 'center' },
+      tdPlate: { size: 10, bold: true, color: PALETTE.ink2, border: 'thin', h: 'center', v: 'center' },
+      tdHrs: { size: 10, color: PALETTE.ink, border: 'thin', h: 'right', v: 'center', num: '#,##0"hr"' },
+      badgeRed: { size: 10, bold: true, color: PALETTE.red, fill: PALETTE.redSoft, border: 'thin', h: 'center', v: 'center', wrap: true },
+      badgeAmber: { size: 10, bold: true, color: PALETTE.amber, fill: PALETTE.amberSoft, border: 'thin', h: 'center', v: 'center', wrap: true },
+      badgeGreen: { size: 10, bold: true, color: PALETTE.green, fill: PALETTE.greenSoft, border: 'thin', h: 'center', v: 'center', wrap: true },
+      badgeGray: { size: 10, bold: true, color: PALETTE.mute, fill: PALETTE.graySoft, border: 'thin', h: 'center', v: 'center', wrap: true },
+      totLabel: { size: 10, bold: true, color: PALETTE.navyD, fill: PALETTE.total, border: { l: 'thin', r: 'thin', t: 'medium', b: 'thin' }, h: 'left', v: 'center' },
+      totC: { size: 10, bold: true, color: PALETTE.navyD, fill: PALETTE.total, border: { l: 'thin', r: 'thin', t: 'medium', b: 'thin' }, h: 'center', v: 'center' },
+      empty: { size: 10, color: PALETTE.mute, border: 'thin', h: 'center', v: 'center' },
+      foot: { size: 9, italic: true, color: PALETTE.mute, h: 'left', v: 'center' }
+    };
+    function badgeSpec(status) {
+      return status === 'overdue' ? S.badgeRed : status === 'soon' ? S.badgeAmber : status === 'ok' ? S.badgeGreen : S.badgeGray;
+    }
+
+    var rows = data.rows || [], stats = data.stats || { total: 0, overdue: 0, soon: 0, ok: 0, none: 0 };
+    var today = data.today || todayStr();
+    var sh = new Sheet(DIESEL_SHEET, {
+      cols: [5, 20, 14, 30, 14, 12, 11, 9, 11, 9], orientation: 'landscape', fitW: 1, fitH: 0,
+      footer: '&L리프트체크 (LiftCheck) 디젤 정기검사 대장&R&P / &N'
+    });
+
+    /* 상단 제목 + 결재란(담당/부장/이사 3열 × 2행) */
+    var r1 = addRow(sh, 36, [
+      X('리프트체크 디젤 정기검사 대장', S.title), null, null, null, null, null, null,
+      X('담당', S.apprHead), X('부장', S.apprHead), X('이사', S.apprHead)
+    ]);
+    merge(sh, 'A' + r1 + ':G' + r1);
+    var r2 = addRow(sh, 44, [
+      X('기준일 : ' + dayLabel(today) + '\n작성자 : ' + (data.author || '관리 사무실') + '   ·   출력일시 : ' + (data.generatedAt || nowStamp()), S.info), null, null, null, null, null, null,
+      X('', S.apprCell), X('', S.apprCell), X('', S.apprCell)
+    ]);
+    merge(sh, 'A' + r2 + ':G' + r2);
+    var r3 = addRow(sh, 18, [
+      X('결재 순서 : 담당 → 부장 → 이사 (서명 · 날인)', S.infoSub), null, null, null, null, null,
+      X('리프트체크 (LiftCheck)', S.brandNote), null, null, null
+    ]);
+    merge(sh, 'A' + r3 + ':F' + r3);
+    merge(sh, 'G' + r3 + ':J' + r3);
+    addRow(sh, 8, []);
+
+    var rb = addRow(sh, 22, [
+      X('디젤 정기검사 대상 : 총 ' + stats.total + '대  ·  검사 초과 ' + stats.overdue + '대  ·  30일 이내 임박 ' + stats.soon + '대  ·  여유 ' + stats.ok + '대  ·  미입력 ' + stats.none + '대', S.band),
+      null, null, null, null, null, null, null, null, null
+    ]);
+    merge(sh, 'A' + rb + ':J' + rb);
+
+    var heads = ['No', '업체명', '시·군·구', '호기 / 모델 · 차대번호', '번호판', '정기검사일', 'D-day', '상태', '가동시간(hr)', '담당'];
+    var headerRow = addRow(sh, 26, heads.map(function (h) { return X(h, S.th); }));
+    if (!rows.length) {
+      var re = addRow(sh, 24, [X('운용 중인 디젤 장비가 없습니다.', S.empty), null, null, null, null, null, null, null, null, null]);
+      merge(sh, 'A' + re + ':J' + re);
+    }
+    rows.forEach(function (r, i) {
+      var on = i % 2 === 1;
+      var bspec = badgeSpec(r.status);
+      var machTxt = r.machine + (r.serial ? ' · ' + r.serial : '');
+      var ddayTxt = r.status === 'none' ? '–' : r.label;
+      var hrsCell = (r.hourMeter != null && isFinite(Number(r.hourMeter)))
+        ? X(Number(r.hourMeter), strip(S.tdHrs, on))
+        : X('–', strip(S.tdC, on));
+      addRow(sh, Math.max(estimateHeight(machTxt, 30, 20), 21), [
+        X(i + 1, strip(S.tdC, on)),
+        X(r.siteName, strip(S.tdB, on)),
+        X(r.region, strip(S.tdC, on)),
+        X(machTxt, strip(S.td, on)),
+        X(r.plateNo || '–', strip(S.tdPlate, on)),
+        X(r.inspectDate || '–', strip(S.tdC, on)),
+        X(ddayTxt, bspec),
+        X(r.badge, bspec),
+        hrsCell,
+        X(r.tech, strip(S.tdC, on))
+      ]);
+    });
+    var dataEnd = sh.rows.length;
+    var rT = addRow(sh, 24, [
+      X('합계 · 디젤 ' + stats.total + '대', S.totLabel), null, null, null,
+      X('초과 ' + stats.overdue + '대', S.totC), X('임박 ' + stats.soon + '대', S.totC), X('여유 ' + stats.ok + '대', S.totC),
+      X('미입력 ' + stats.none + '대', S.totC), X('–', S.totC), X('기준일 ' + today, S.totC)
+    ]);
+    merge(sh, 'A' + rT + ':D' + rT);
+    var rf = addRow(sh, 20, [
+      X('※ D-day는 기준일 기준 — 초과(D-day<0) · 임박(D-0~30) · 여유(D-31 이상) · 미입력(정기검사일 없음) · 리프트체크 (LiftCheck) 관리 사무실 PC 실서버 기록 자동 작성', S.foot),
+      null, null, null, null, null, null, null, null, null
+    ]);
+    merge(sh, 'A' + rf + ':J' + rf);
+    sh.freeze = 'A' + (headerRow + 1);
+    if (rows.length) sh.autoFilter = 'A' + headerRow + ':J' + dataEnd;
+
+    var bytes = buildXlsx([sh], st, { title: '리프트체크 디젤 정기검사 대장 (' + today + ')' });
+    return { bytes: bytes, filename: '리프트체크_디젤정기검사대장_' + today + '.xlsx', sheetNames: [sh.name] };
+  }
+  function buildDieselLedger(S, today) {
+    var data = collectDiesel(S, today);
+    data.author = S.worker || '관리 사무실';
+    data.generatedAt = nowStamp();
+    var wb = buildDieselWorkbook(data);
+    wb.rows = data.rows; wb.stats = data.stats; wb.today = data.today;
+    return wb;
+  }
+  function downloadDieselLedger() {
+    var S = syncFromApp();
+    if (!S) return null;
+    var wb = buildDieselLedger(S);
+    downloadBytes(wb.filename, wb.bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    if (global.FORKCARE_OFFICE && global.FORKCARE_OFFICE.toast) {
+      global.FORKCARE_OFFICE.toast('디젤 검사 대장 엑셀 저장 · ' + wb.filename + ' (' + fmtInt(wb.rows.length) + '대)');
+    }
+    return wb.filename;
+  }
+
   document.addEventListener('click', function (e) {
     var t = e.target;
     if (!t || !t.closest) return;
@@ -1051,6 +1222,10 @@
     buildWorkbook: buildWorkbook,
     buildCsv: buildCsv,
     downloadXlsx: downloadXlsx,
-    downloadCsv: downloadCsv
+    downloadCsv: downloadCsv,
+    dieselInspectState: dieselInspectState,
+    collectDiesel: collectDiesel,
+    buildDieselLedger: buildDieselLedger,
+    downloadDieselLedger: downloadDieselLedger
   };
 })(window);

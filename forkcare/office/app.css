@@ -551,3 +551,73 @@ body.gated{background:#0B1220}
 .cl-sheets{display:flex;gap:5px;align-items:center;flex-wrap:wrap;font-size:10.5px;font-weight:700;color:var(--sub)}
 .cl-sheets b{font-size:10px;font-weight:800;background:#EAF0F8;border:1px solid #C9D8EE;color:#1B2A5B;border-radius:6px;padding:2px 7px}
 .cl-footinfo{margin-left:auto;font-size:10.5px;font-weight:800;color:#C2410C}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   디젤 · 정기검사 대장 탭 (상단 탭 3개 컴팩트 + 디젤 전용 조회·정렬·인라인 수정)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.topbar{gap:6px; padding:0 14px}
+.topbar .tabs{margin-left:8px}
+.topbar .tabs button{padding:6px 11px}
+.diesel{flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden}
+.dz-head{flex:none; display:flex; align-items:center; gap:8px; padding:10px 14px 8px}
+.dz-ttl{display:flex; align-items:center; gap:7px; font-size:15px; font-weight:900; letter-spacing:-.3px; white-space:nowrap}
+.dz-ttl .dot{width:9px; height:9px; border-radius:3px; background:var(--amber)}
+.dz-sub{font-size:11px; font-weight:600; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.d-kpis{flex:none; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:0 14px 9px}
+.dkpi{display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:10px; background:#FBFCFE; padding:7px 11px 7px 13px; position:relative; overflow:hidden; min-width:0}
+.dkpi::before{content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:#CBD5E1}
+.dkpi.total::before{background:var(--pri)}
+.dkpi.overdue::before{background:var(--red)}
+.dkpi.soon::before{background:var(--amber)}
+.dkpi.none::before{background:#94A3B8}
+.dkpi .dk-lab{font-size:11.5px; font-weight:800; color:var(--sub); white-space:nowrap; flex:none}
+.dkpi .dk-val{font-size:21px; font-weight:900; letter-spacing:-.5px; white-space:nowrap; flex:none}
+.dkpi .dk-val i{font-style:normal; font-size:11px; font-weight:700; color:var(--sub); margin-left:2px}
+.dkpi.overdue .dk-val{color:var(--red-d)}
+.dkpi.soon .dk-val{color:var(--amber-d)}
+.dkpi.none .dk-val{color:#5B6678}
+.dkpi .dk-sub{margin-left:auto; font-size:10.5px; font-weight:600; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right}
+.dz-toolbar{flex:none; display:flex; align-items:center; gap:7px; padding:0 14px 8px; border-bottom:1px solid var(--line2)}
+.d-maker{width:118px; flex:none}
+.d-region{width:158px; flex:none}
+.dseg button[data-dstatus="overdue"].on{color:var(--red-d)}
+.dseg button[data-dstatus="overdue"].on b{color:var(--red-d)}
+.dseg button[data-dstatus="soon"].on{color:var(--amber-d)}
+.dseg button[data-dstatus="soon"].on b{color:var(--amber-d)}
+.dz-listhead{flex:none; display:flex; align-items:center; gap:8px; padding:6px 14px 5px; font-size:11.5px; font-weight:700; color:var(--sub); border-bottom:1px solid var(--line)}
+.dz-listhead .cnt b{color:var(--ink); font-weight:800}
+.dz-listhead .hint{font-size:10.5px; font-weight:600; color:var(--mute)}
+.dz-listhead kbd{font-family:'JBMono',monospace; font-size:9.5px; background:#fff; border:1px solid #CBD6EA; border-radius:4px; padding:0 4px; color:#3A475C; font-weight:700}
+.dcolhead,.drow{display:grid; grid-template-columns:148px 86px minmax(0,1fr) 124px 122px 108px 74px 50px; column-gap:8px; align-items:center}
+.dcolhead{flex:none; height:26px; padding:0 12px 0 14px; border-bottom:1px solid var(--line); font-size:10px; font-weight:700; color:var(--mute)}
+.dcolhead span,.dcolhead .dsort{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+.dsort{border:0; background:none; padding:0; font-size:10px; font-weight:800; color:var(--mute); cursor:pointer; text-align:left; display:flex; align-items:center; gap:3px; min-width:0}
+.dsort:hover{color:var(--ink)}
+.dsort.on{color:var(--pri-d)}
+.dsort i{font-style:normal; font-size:8px; flex:none}
+.dlist{flex:1; min-height:0; overflow-y:auto; padding:0 4px 2px}
+.drow{height:48px; padding:0 8px 0 10px; border-bottom:1px solid var(--line2); border-radius:8px; cursor:pointer}
+.drow:hover{background:#F7FAFF}
+.drow.dirty{background:#FFFDF4}
+.drow .d-company{min-width:0}
+.drow .d-company b{display:block; font-size:12.5px; font-weight:800; letter-spacing:-.2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.drow .d-company small{display:block; font-size:10px; font-weight:600; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.drow .d-region{font-size:11px; font-weight:700; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.drow .d-dev{min-width:0; display:flex; flex-direction:column; gap:2px}
+.drow .d-dev .l1{display:flex; align-items:center; gap:5px; min-width:0; white-space:nowrap; overflow:hidden}
+.drow .d-dev .l1 .model{font-size:12.5px; font-weight:800; letter-spacing:-.2px; color:var(--ink); overflow:hidden; text-overflow:ellipsis}
+.drow .d-dev .l1 .maker{font-size:11px; font-weight:700; color:var(--sub); flex:none}
+.drow .d-dev .l1 .mast{font-size:10.5px; font-weight:600; color:var(--sub); background:var(--fill); border-radius:4px; padding:1px 5px; flex:none}
+.drow .d-dev .l2{display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:600; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.drow .d-dev .l2 .serial{font-size:10.5px}
+.drow .d-plate{width:100%; height:28px; font-family:'JBMono',monospace; font-size:10.5px; font-weight:700; padding:0 5px}
+.drow .d-insp{width:100%; height:28px; font-size:10.5px; padding:0 4px}
+.drow .d-hrs{width:100%; height:28px; font-size:11px; font-weight:700; padding:0 5px; text-align:right}
+.drow .d-dday{display:flex; align-items:center; min-width:0}
+.dbadge{display:inline-flex; align-items:center; justify-content:center; height:22px; padding:0 7px; border-radius:6px; font-size:10px; font-weight:800; white-space:nowrap; letter-spacing:-.2px}
+.dbadge.overdue{background:var(--red-soft); color:var(--red-d); border:1px solid #F4C3C3}
+.dbadge.soon{background:var(--amber-soft); color:var(--amber-d); border:1px solid #F2D6A8}
+.dbadge.ok{background:var(--green-soft); color:var(--green-d); border:1px solid #BDE7D0}
+.dbadge.none{background:#EEF1F5; color:#5B6678; border:1px solid #DCE2EB}
+.drow .d-save{width:100%; height:26px; padding:0 4px; font-size:10.5px}
+.dlist .empty{padding:40px 10px; text-align:center; font-size:12px; font-weight:700; color:var(--mute); line-height:1.7}
