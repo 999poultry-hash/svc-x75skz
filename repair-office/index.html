@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>정비관제 — 출장·수리 이력 · 정산 · 사무실 PC 입력 (프로토타입)</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ─────────── 상단 바 ─────────── -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 17h10v-6H8.5"/><path d="M4 17v-4h3"/><circle cx="7" cy="19" r="1.6"/><circle cx="13" cy="19" r="1.6"/><path d="M14 11V5h5v6"/><path d="M17 5V3"/>
+        </svg>
+      </span>
+      <b class="brand-name">정비관제</b>
+      <span class="brand-sep"></span>
+      <span class="brand-sub">출장·수리 이력 · 정산 · 사무실 PC 입력</span>
+    </div>
+
+    <div class="sp"></div>
+
+    <span class="sample-badge" title="전부 가상의 샘플 데이터입니다">가상 샘플 데이터</span>
+    <span class="hchip">기사 <b>10</b>명</span>
+
+    <div class="roles" id="roles" role="group" aria-label="권한 전환">
+      <span class="rl-lab">권한</span>
+      <button type="button" class="rolebtn on" data-uid="u-admin" data-role="admin" title="대표 — 전체 권한 (삭제 가능)"><b>김대표</b><small>대표</small></button>
+      <button type="button" class="rolebtn" data-uid="u-office" data-role="office" title="사무·경리 — 계산서·입금 허용, 삭제 숨김"><b>이경리</b><small>경리</small></button>
+      <button type="button" class="rolebtn" data-uid="u-t01" data-role="tech" title="기사 — DC·결제 잠금"><b>김민수</b><small>기사</small></button>
+    </div>
+
+    <button type="button" id="btnPasteOpen" class="btn btn-pri">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+      붙여넣기 접수
+    </button>
+    <button type="button" id="btnCsv" class="btn btn-out">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>
+      CSV 내보내기
+    </button>
+    <button type="button" id="btnAuditTop" class="btn btn-out">감사 로그</button>
+    <button type="button" id="btnReset" class="btn btn-ghost">샘플 초기화</button>
+    <span class="today" id="todayLabel"></span>
+  </header>
+
+  <!-- ─────────── KPI 미니 스트립 ─────────── -->
+  <section class="kpis" id="kpis" aria-label="요약 지표"></section>
+
+  <!-- ─────────── 본문: 좌측 목록 그리드 + 우측 정산 편집기 ─────────── -->
+  <main class="workspace">
+
+    <section class="listpanel panel" aria-label="수리 이력 목록">
+      <div class="toolbar">
+        <select id="fStatus" class="ctl" aria-label="상태 필터"></select>
+        <select id="fTech" class="ctl" aria-label="담당 기사 필터"></select>
+        <select id="fRegion" class="ctl" aria-label="권역 필터"></select>
+        <select id="fSigungu" class="ctl" aria-label="시·군·구 필터"></select>
+        <select id="fPay" class="ctl" aria-label="결제방식 필터"></select>
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+          <input id="qInput" type="text" autocomplete="off" placeholder="검색: 업체 · 접수번호 · 모델 · 차대번호 ( / )" aria-label="검색">
+        </div>
+      </div>
+
+      <div class="tbrow2">
+        <button type="button" class="tchip" id="tgInv" data-on="false">계산서 미발행만 <b id="tgInvN">0</b></button>
+        <button type="button" class="tchip" id="tgUnpaid" data-on="false">미수만 <b id="tgUnpaidN">0</b></button>
+        <button type="button" class="tchip" id="tgLong" data-on="false">장기 입고(D+5↑)만 <b id="tgLongN">0</b></button>
+        <span class="sp"></span>
+        <span class="fl-foot" id="filterCount">표시 20 / 전체 20건</span>
+      </div>
+
+      <div class="batchbar" id="batchBar">
+        <label class="chkall"><input type="checkbox" id="chkAll"><span class="cbox"></span>전체</label>
+        <b class="selcnt" id="selCount">선택 0건</b>
+        <button type="button" id="btnBatchInv" class="btn sm btn-out" disabled>선택 건 세금계산서 발행완료</button>
+        <button type="button" id="btnBatchPay" class="btn sm btn-out" disabled>선택 건 입금완료</button>
+        <span class="lockmsg hidden" id="batchLock">🔒 기사 권한 — 일괄 결제 잠금</span>
+        <span class="sp"></span>
+        <button type="button" id="btnClearSel" class="btn sm btn-ghost">선택 해제</button>
+      </div>
+
+      <div class="gridwrap">
+        <div class="ghead">
+          <span class="c-chk"></span>
+          <span>접수번호 · 일자</span>
+          <span>상태</span>
+          <span>업체 · 권역</span>
+          <span>장비 (모델 · 호기)</span>
+          <span>담당</span>
+          <span class="r">수리비용 합계</span>
+          <span>정산</span>
+        </div>
+        <div class="gbody" id="gbody" role="grid" aria-label="수리 이력"></div>
+      </div>
+    </section>
+
+    <aside class="editor panel" id="editor" aria-label="상세 · 정산 편집">
+      <div class="ehead">
+        <div class="eh-l">
+          <div class="eh-l1">
+            <span class="jno mono" id="ehNo">—</span>
+            <span class="eh-client" id="ehClient">—</span>
+            <span class="badge" id="ehStatus">—</span>
+          </div>
+          <div class="eh-l2" id="ehSub">—</div>
+        </div>
+        <div class="eh-r">
+          <span class="histchip" id="ehHist">누적 —</span>
+        </div>
+      </div>
+
+      <div class="steps" id="steps" role="group" aria-label="상태 7단계 원클릭 전환"></div>
+      <div class="warranty-note hidden" id="warrantyNote">보증·무상 처리 건 — 금액 0원 · 단계 전환 잠금</div>
+
+      <div class="info">
+        <div class="frow">
+          <label class="fld f1"><span>주 담당 기사</span><select id="edTech" class="ctl"></select></label>
+          <div class="fld f1 helperfld"><span>동행 기사</span>
+            <button type="button" id="edHelperBtn" class="ctl hbtn" aria-haspopup="true" aria-expanded="false">없음 ▾</button>
+            <div class="pop hidden" id="helperPop" role="listbox" aria-label="동행 기사 선택"></div>
+          </div>
+          <label class="fld f1"><span>접수일</span><input id="edRecv" type="date" class="ctl"></label>
+          <label class="fld f07"><span>가동시간 (h)</span><input id="edHour" type="number" min="0" step="1" class="ctl mono r"></label>
+        </div>
+        <div class="frow">
+          <label class="fld f07"><span>제조사</span><select id="edMaker" class="ctl"></select></label>
+          <label class="fld f1"><span>모델</span><input id="edModel" type="text" class="ctl" autocomplete="off"></label>
+          <label class="fld f07"><span>호기</span><input id="edUnit" type="text" class="ctl" autocomplete="off"></label>
+          <label class="fld f12"><span>차대번호</span><input id="edSerial" type="text" class="ctl mono" autocomplete="off"></label>
+        </div>
+        <div class="frow">
+          <label class="fld f1"><span>에러코드</span><input id="edErr" type="text" class="ctl mono" autocomplete="off" placeholder="A5, C1"></label>
+          <label class="fld f1"><span>옵션 · 작업 태그</span><input id="edTags" type="text" class="ctl" autocomplete="off" placeholder="핸들/EPS, 유압"></label>
+          <div class="fld errchips"><span>빠른 에러코드</span><div class="chiprow" id="errChips"></div></div>
+        </div>
+        <div class="frow">
+          <label class="fld f15"><span>증상</span><input id="edSym" type="text" class="ctl" autocomplete="off" placeholder="증상"></label>
+          <label class="fld f1"><span>메모</span><input id="edMemo" type="text" class="ctl" autocomplete="off" placeholder="메모"></label>
+        </div>
+      </div>
+
+      <div class="parts">
+        <div class="shead">
+          <b class="stitle">부품 라인</b><span class="scnt mono" id="partsCnt">0건</span>
+          <span class="sp"></span>
+          <button type="button" id="btnAddPart" class="btn sm btn-out">＋ 행 추가</button>
+        </div>
+        <div class="topchips">
+          <span class="tlab">카톡 TOP</span>
+          <div class="chiprow" id="topChips"></div>
+        </div>
+        <div class="repeatwarn hidden" id="repeatWarn"></div>
+        <div class="ptable">
+          <div class="phead"><span>품목코드</span><span>품목명 (규격)</span><span class="r">수량</span><span class="r">단가</span><span class="r">금액</span><span></span></div>
+          <div class="pbody" id="pbody"></div>
+        </div>
+      </div>
+
+      <div class="money">
+        <div class="frow mrow">
+          <label class="fld"><span>공임</span><input id="edLabor" type="number" min="0" step="1000" class="ctl mono r"></label>
+          <label class="fld"><span>운임 · 출장비</span><input id="edFreight" type="number" min="0" step="1000" class="ctl mono r"></label>
+          <div class="fld dcld"><span>DC (할인)</span>
+            <div class="dccombo">
+              <input id="edDc" type="number" min="0" step="1000" class="ctl mono r">
+              <div class="seg mini" id="dcMode">
+                <button type="button" data-dc="amount">금액</button><button type="button" data-dc="percent">%</button>
+              </div>
+            </div>
+          </div>
+          <div class="fld vatld"><span>부가세</span>
+            <div class="seg mini vatseg" id="vatMode">
+              <button type="button" data-vat="excluded">별도</button><button type="button" data-vat="included">포함</button><button type="button" data-vat="exempt">면세</button>
+            </div>
+          </div>
+        </div>
+        <div class="msum">
+          <div class="ms-cell"><span>부품대</span><b class="mono" id="sumParts">0</b></div>
+          <div class="ms-cell"><span>공급가액 <i>부품+공임+운임−DC</i></span><b class="mono" id="sumSupply">0</b></div>
+          <div class="ms-cell"><span>부가세 <i id="sumVatMode">별도 10%</i></span><b class="mono" id="sumVat">0</b></div>
+          <div class="ms-cell total"><span>수리비용 합계</span><b class="mono" id="sumTotal">₩0</b></div>
+        </div>
+      </div>
+
+      <div class="pay">
+        <div class="shead">
+          <b class="stitle">결제 · 경리 처리</b>
+          <span class="lockmsg hidden" id="lockMsg">🔒 기사 권한 — DC · 결제 잠금</span>
+          <span class="sp"></span>
+          <span class="bal" id="payBal">잔액 ₩0</span>
+        </div>
+        <div class="chiprow paychips" id="payChips"></div>
+        <div class="frow payrow">
+          <label class="chkwrap" id="invChkWrap"><input type="checkbox" id="edInvChk"><span class="cbox"></span>세금계산서 발행</label>
+          <label class="fld"><span>계산서 발행일</span><input id="edInvDate" type="date" class="ctl"></label>
+          <label class="fld"><span>입금 만기일</span><input id="edDueDate" type="date" class="ctl"></label>
+        </div>
+        <div class="frow payrow">
+          <label class="fld"><span>입금 완료액</span><input id="edPaidAmt" type="number" min="0" step="1000" class="ctl mono r"></label>
+          <label class="fld"><span>입금일</span><input id="edPaidDate" type="date" class="ctl"></label>
+          <div class="fld f1"><span>입금 상태</span><div class="pstat" id="payStatus">청구 전</div></div>
+        </div>
+      </div>
+
+      <div class="efoot">
+        <span class="lastlog" id="lastLog">최근 변경 —</span>
+        <span class="sp"></span>
+        <button type="button" id="btnAudit" class="btn sm btn-out">감사 로그</button>
+        <button type="button" id="btnDelete" class="btn sm btn-danger">삭제</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ─────────── 모달: 변경 감사 로그 ─────────── -->
+  <div class="overlay hidden" id="auditModal" role="dialog" aria-modal="true" aria-label="변경 감사 로그">
+    <div class="modal auditmodal">
+      <div class="mhead">
+        <div class="mttl-wrap"><b class="mttl">변경 감사 로그</b><span class="msub">누가 · 언제 · 무엇을 (최신순)</span></div>
+        <span class="sp"></span>
+        <button type="button" class="mclose" id="auditClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="afilters" id="auditFilters"></div>
+      <div class="atable">
+        <div class="ahead"><span>시각</span><span>변경자</span><span>접수번호</span><span>구분</span><span>변경 내용</span></div>
+        <div class="abody" id="auditBody"></div>
+      </div>
+      <div class="mfoot">
+        <span id="auditCount" class="msub">—</span>
+        <span class="sp"></span>
+        <span class="msub">모든 변경은 접수 건별로 자동 적립됩니다 · 샘플 시드 포함</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─────────── 모달: 엑셀/CSV 붙여넣기 접수 ─────────── -->
+  <div class="overlay hidden" id="pasteModal" role="dialog" aria-modal="true" aria-label="엑셀 CSV 붙여넣기 접수">
+    <div class="modal pastemodal">
+      <div class="mhead">
+        <div class="mttl-wrap"><b class="mttl">엑셀 · CSV 붙여넣기 접수 등록</b><span class="msub">한 줄 = 1건 · 미리보기 확인 후 등록</span></div>
+        <span class="sp"></span>
+        <button type="button" class="mclose" id="pasteClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="phelp">엑셀에서 행을 복사해 그대로 붙여넣으세요. 구분은 <b>탭</b> / <b>쉼표(,)</b> / <b>파이프(|)</b> 모두 지원.
+        컬럼 순서: <b>업체명 | 모델 | 증상 | 담당기사 | 공임 | 운임 | 결제방식 | 시군구</b> (첫 줄이 헤더면 자동 인식 · 뒤쪽 컬럼은 생략 가능)</div>
+      <textarea id="pasteText" class="ctl" spellcheck="false" aria-label="붙여넣기 입력" placeholder="예) 경산포장 B사 | 7FB15 | 후진 불가 | 김민수 | 120000 | 30000 | 계산서 월말 | 경산시"></textarea>
+      <div class="pbar">
+        <span id="pasteSummary">붙여넣으면 아래에 미리보기가 나옵니다</span>
+        <span class="sp"></span>
+        <button type="button" id="pasteSample" class="btn sm btn-ghost">예시 채우기</button>
+      </div>
+      <div class="ptwrap">
+        <div class="pvhead"><span class="c-n">#</span><span>업체</span><span>시군구</span><span>모델</span><span>증상</span><span>기사</span><span class="r">공임</span><span class="r">운임</span><span>결제방식</span><span>판정</span></div>
+        <div class="pvbody" id="pasteRows"></div>
+      </div>
+      <div class="mfoot">
+        <span class="msub">등록된 건은 <b>접수</b> 상태로 저장 · 업체·장비가 없으면 자동 생성 · 모든 금액은 원 단위</span>
+        <span class="sp"></span>
+        <button type="button" id="pasteCancel" class="btn btn-out">취소</button>
+        <button type="button" id="pasteCommit" class="btn btn-pri" disabled>접수 등록</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
