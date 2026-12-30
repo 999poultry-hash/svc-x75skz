@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>리프트체크 (LiftCheck) — 관리 사무실 PC</title>
+<link rel="icon" type="image/png" href="favicon-32.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="gated">
+
+<!-- ─────────── 원격 공용 비번 게이트 (인증 전에는 이 화면만) ─────────── -->
+<section id="gate" class="gate" aria-label="관리 사무실 인증">
+  <div class="gate-card panel">
+    <div class="gate-brand">
+      <img class="logo-img gate-logo" src="icon-128.png" alt="리프트체크 아이콘" width="42" height="42">
+      <div>
+        <b class="gate-name">리프트체크 <small class="brand-en">LiftCheck</small></b>
+        <span class="gate-sub2">관리 사무실 · PC 입력</span>
+      </div>
+    </div>
+
+    <p class="gate-lead">신규 업체·장비 등록과 수정·정리는 <b>사무실 PC 화면에서만</b> 합니다.<br>현장 앱은 조회·방문 기록 전용입니다.</p>
+
+    <div id="gateBody">
+      <label class="gf"><span>작업자 이름</span>
+        <input id="gateName" class="ctl" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="예: 홍길동" aria-label="작업자 이름">
+      </label>
+      <label class="gf"><span>공용 비밀번호</span>
+        <input id="gatePass" class="ctl" type="password" autocomplete="off" spellcheck="false" placeholder="공용 비밀번호" aria-label="공용 비밀번호">
+      </label>
+      <div id="gateMsg" class="gmsg" role="alert" aria-live="assertive"></div>
+      <button type="button" id="gateGo" class="btn btn-pri gate-go">인증</button>
+    </div>
+
+    <div id="gateWait" class="gate-wait" hidden>
+      <b>인증 설정 확인 중</b>
+      <span id="gateWaitTxt">관리자가 서버 설정을 마치면 인증할 수 있습니다.</span>
+      <button type="button" id="gateRetry" class="btn btn-out">다시 확인</button>
+    </div>
+
+    <div id="gateLock" class="gate-wait" hidden>
+      <b id="gateLockTitle">일시적으로 사용이 중지되었습니다</b>
+      <span>관리자가 잠금을 해제하면 다시 사용할 수 있습니다.</span>
+      <button type="button" id="gateLockRetry" class="btn btn-out">다시 확인</button>
+    </div>
+
+    <div class="gate-foot">리프트체크 (LiftCheck) 관리 사무실 · 실서버 연결 (Supabase)</div>
+  </div>
+</section>
+
+<!-- ─────────── 사무실 PC 관리 화면 (인증 후에만 표시·채움) ─────────── -->
+<div id="app" hidden>
+
+  <!-- 상단 바 -->
+  <header class="topbar">
+    <div class="brand">
+      <img class="logo-img" src="icon-64.png" alt="리프트체크 아이콘" width="32" height="32">
+      <b class="brand-name">리프트체크</b>
+      <span class="brand-en">LiftCheck</span>
+      <span class="brand-sep"></span>
+      <span class="brand-sub">관리 사무실 · PC 입력</span>
+    </div>
+
+    <nav class="tabs" id="tabs" aria-label="화면 전환">
+      <button type="button" data-tab="ledger" class="on">장비·업체 대장</button>
+      <button type="button" data-tab="parser">한 칸 붙여넣기</button>
+    </nav>
+
+    <div class="sp"></div>
+
+    <span id="liveBadge" class="live-badge syncing" title="실서버 연결 상태"><i></i>실서버 연결 중…</span>
+    <span class="hchip" id="workerChip">작업자 <b>–</b></span>
+    <button type="button" id="btnClosing" class="btn btn-coral" title="일간·주간·월간·연간 업무 마감 보고 — 담당·부장·이사 결재용 엑셀 (.xlsx)">📊 업무 마감 보고</button>
+    <button type="button" id="btnCsv" class="btn btn-out">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>
+      CSV 내보내기
+    </button>
+    <button type="button" id="btnRefresh" class="btn btn-ghost" title="실서버에서 다시 불러오기">↻ 새로고침</button>
+    <button type="button" id="btnLock" class="btn btn-ghost" title="인증 해제 후 게이트로">잠금</button>
+    <span class="today" id="todayLabel"></span>
+  </header>
+
+  <!-- KPI -->
+  <section class="kpis" id="kpis" aria-label="요약 지표"></section>
+
+  <!-- 본문 -->
+  <main class="workspace">
+
+    <!-- TAB 1 · 장비·업체 대장 + 월별 증류수 -->
+    <section id="tab-ledger" class="tabpane">
+      <div class="ledger panel">
+        <div class="toolbar">
+          <div class="tb-row">
+            <div class="seg" id="kindSeg" role="tablist" aria-label="구분 필터">
+              <button type="button" data-kind="all" class="on">전체 <b id="cnt-all">0</b></button>
+              <button type="button" data-kind="전동">전동 <b id="cnt-전동">0</b></button>
+              <button type="button" data-kind="엔진">엔진 <b id="cnt-엔진">0</b></button>
+            </div>
+            <select id="regionSel" class="ctl ctl-region" aria-label="시·군·구 필터"></select>
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+              <input id="qInput" type="text" autocomplete="off" placeholder="업체 · 차대번호 · 옵션 태그 검색  ( / )" aria-label="검색">
+            </div>
+            <button type="button" id="btnAddCompany" class="btn btn-out">+ 업체 등록</button>
+            <button type="button" id="btnAddUnit" class="btn btn-pri">+ 신규 장비 투입</button>
+          </div>
+          <div class="tb-row tb-row2">
+            <div class="tagchips" id="tagChips" aria-label="옵션 태그 필터"></div>
+            <div class="sp"></div>
+            <label class="switch"><input type="checkbox" id="includeHistory" checked><span class="sw"></span>이력 보존 차 포함</label>
+            <label class="switch"><input type="checkbox" id="showEnded"><span class="sw"></span>계약 종료 업체 포함</label>
+          </div>
+        </div>
+
+        <div class="listhead">
+          <span class="cnt" id="listCount"></span>
+          <span class="sp"></span>
+          <span class="hint">행 클릭 → 업체 카드 · 장비 이력 · 교환/철수 이력 · 수정/정리</span>
+        </div>
+
+        <div class="mlist" id="mlist" role="list"></div>
+      </div>
+
+      <aside class="monthly panel" aria-label="월별 증류수·정기점검 입력">
+        <div class="mhead">
+          <div class="mttl"><i class="dot"></i>월별 증류수 · 정기점검</div>
+          <div class="mnav">
+            <button type="button" id="mPrev" aria-label="이전 달">◀</button>
+            <b id="mLabel" class="mono">2026.12</b>
+            <button type="button" id="mNext" aria-label="다음 달">▶</button>
+          </div>
+        </div>
+
+        <div class="msum" id="msum"></div>
+
+        <div class="newrow" id="newRow">
+          <div class="nr-l1">
+            <select id="nrMachine" class="ctl" aria-label="장비 선택"></select>
+            <input id="nrDate" type="date" class="ctl" aria-label="방문일">
+            <button type="button" id="nrAdd" class="btn btn-pri">+ 추가</button>
+          </div>
+          <div class="nr-l2">
+            <select id="nrLiters" class="ctl" aria-label="리터"></select>
+            <select id="nrTech" class="ctl" aria-label="담당 기사"></select>
+            <select id="nrPlug" class="ctl" aria-label="충전플러그"></select>
+            <input id="nrInspect" type="date" class="ctl" aria-label="엔진 정기검사일">
+            <input id="nrPlate" type="text" class="ctl" placeholder="번호판" aria-label="번호판">
+            <input id="nrMemo" type="text" class="ctl" placeholder="메모 (Enter 저장)" aria-label="메모">
+          </div>
+          <div class="nr-hint"><kbd>Tab</kbd> 칸 이동 · <kbd>Enter</kbd> 저장 · 엔진차를 고르면 정기검사일·번호판이 장비 정보에서 자동으로 채워집니다</div>
+        </div>
+
+        <div class="mtable">
+          <div class="mthead">
+            <span>방문일</span><span>장비 (업체 · 모델)</span><span>리터</span><span>기사</span><span>플러그</span><span>검사일 · 번호판</span><span>메모</span><span></span>
+          </div>
+          <div class="mbody" id="mbody"></div>
+        </div>
+
+        <div class="mfoot">
+          <span id="mFootCnt"></span>
+          <span class="sp"></span>
+          <span class="saved" id="savedTag"><i></i>실서버 자동 저장</span>
+        </div>
+      </aside>
+    </section>
+
+    <!-- TAB 2 · 한 칸 붙여넣기 + 업체 카드/교환 이력 -->
+    <section id="tab-parser" class="tabpane hidden">
+      <div class="parser panel">
+        <div class="phead">
+          <span class="pico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="5" rx="1.2"/><rect x="4" y="12" width="16" height="9" rx="1.6"/><path d="M9 16h6"/></svg>
+          </span>
+          <div class="pttl">
+            <h2>한 칸 붙여넣기 자동 파싱 → 신규 장비 투입</h2>
+            <p>사무실 엑셀처럼 <b>한 칸에 섞인 텍스트</b>를 그대로 붙여넣으세요. 줄마다 1대씩 <b>교환 메모 · 제조사 · 모델명 · 마스트 · 차대번호 · 옵션 태그</b>로 쪼개 미리보기한 뒤, 확인하면 실서버 <b>equipment</b>에 투입 등록됩니다.</p>
+          </div>
+        </div>
+
+        <textarea id="pasteArea" spellcheck="false" aria-label="한 칸 붙여넣기 입력" placeholder="예) 23.10.18교환 FBRMA25-75B-450-141AE1001 V3.5&#10;    FB25PN-77B-400SFAF-241C13809 V4 S/S F/M&#10;    7FB15-70351 V3 S/S(2단,3M,S/S,덧발1500)&#10;    2.5T(차대번호 없음)"></textarea>
+
+        <div class="pctrl">
+          <label class="pl">투입 대상 업체</label>
+          <select id="pTarget" class="ctl"></select>
+          <label class="chk"><input type="checkbox" id="pKeepOld" checked> 교환 줄은 기존 장비를 <b>교환 출고(이력 보존)</b>으로</label>
+          <span class="sp"></span>
+          <button type="button" id="pExample" class="btn btn-ghost">예시 5줄</button>
+          <button type="button" id="pClear" class="btn btn-ghost">지우기</button>
+          <button type="button" id="pParse" class="btn btn-pri">자동 파싱</button>
+        </div>
+
+        <div class="presult">
+          <div class="prhead">
+            <b>파싱 미리보기</b>
+            <span id="pSum" class="psum"></span>
+            <span class="sp"></span>
+            <button type="button" id="pRegister" class="btn btn-green" disabled>대장에 등록</button>
+          </div>
+          <div class="pcolhead" id="pColHead">
+            <span>#</span><span>교환 메모</span><span>제조사</span><span>모델명</span><span>마스트</span><span>차대번호</span><span>옵션 태그</span><span>구분</span><span>처리</span>
+          </div>
+          <div id="pRows" class="prows"></div>
+        </div>
+
+        <div class="prules" id="pRules">
+          <b>파싱 규칙</b>
+          <span><em>교환 메모</em> 맨 앞 <code>23.10.18교환</code> → 교환일 · 메모</span>
+          <span><em>제조사</em> NYK · TOYOTA · TCM · 두산 · 현대 · 클라크</span>
+          <span><em>마스트</em> <code>2단</code> <code>3M</code> <code>4.5M</code> 괄호 안 포함</span>
+          <span><em>차대번호</em> 마지막 <code>-</code> 조각 · <code>차대번호 없음</code> → '없음'</span>
+          <span><em>옵션 태그</em> S/S · F/M · 덧발1500 · 다운트랜스 · 단상충전기 · 로테이팅포크 · 소화기 · 도색 · V3.5</span>
+          <span><em>엔진</em> <code>번호판 경북82바1234</code> · <code>검사 2027-01-20</code></span>
+        </div>
+      </div>
+
+      <aside class="detail docked panel" id="dockDetail" aria-label="업체 카드 · 장비 교환 이력"></aside>
+    </section>
+  </main>
+
+  <!-- 업체 상세 드로어 (대장 탭) -->
+  <div id="drawerWrap" class="drawer-wrap hidden">
+    <div class="drawer-bg" id="drawerBg"></div>
+    <aside class="drawer panel" id="drawer" aria-label="업체 상세"></aside>
+  </div>
+
+  <!-- 모달 -->
+  <div id="modalWrap" class="modal-wrap hidden">
+    <div class="modal-bg" id="modalBg"></div>
+    <div class="modal panel" id="modal"></div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <datalist id="techListDl"></datalist>
+</div>
+
+<script src="parser.js"></script>
+<script src="closing-report.js"></script>
+<script src="app.js"></script>
+<script>
+/* 배포 경로(/forkcare/office/)에서만 office 전용 SW 등록 — 상위 현장 앱 SW 의 캐시 우선에 office 파일이 물리지 않게 한다. */
+if ('serviceWorker' in navigator && location.pathname.indexOf('/forkcare/office/') >= 0) {
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+}
+</script>
+</body>
+</html>
