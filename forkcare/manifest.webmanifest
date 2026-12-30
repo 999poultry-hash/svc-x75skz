@@ -1,6 +1,6 @@
 {
-  "name": "포크케어 — 정기 방문·증류수·점검 관리",
-  "short_name": "포크케어",
+  "name": "리프트체크 — 정기 방문·증류수·점검 관리",
+  "short_name": "리프트체크",
   "description": "임대 지게차 정기 방문·증류수 보충·점검을 현장에서 바로 기록하고 고객에게 완료 보고서를 보여주는 현장 관리 앱",
   "lang": "ko",
   "start_url": "/svc-x75skz/forkcare/",
@@ -8,10 +8,25 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#F2F4F7",
-  "theme_color": "#1B5CE5",
+  "theme_color": "#E85D4A",
   "icons": [
-    { "src": "/svc-x75skz/forkcare/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/svc-x75skz/forkcare/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/svc-x75skz/forkcare/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/svc-x75skz/forkcare/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/svc-x75skz/forkcare/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/svc-x75skz/forkcare/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

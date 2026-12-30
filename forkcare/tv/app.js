@@ -1,5 +1,5 @@
 /* =========================================================================
- * 포크케어 (ForkCare) — 실시간 TV 웹 관제판  (svc-x75skz/forkcare/tv/)
+ * 리프트체크 (LiftCheck) — 실시간 TV 웹 관제판  (svc-x75skz/forkcare/tv/)
  * - 로컬 데모(가상 샘플) / 주소록 CSV 업로드 / Supabase 실시간(어댑터)
  * - localStorage + BroadcastChannel('forkcare-live') 동일 브라우저 동기화
  * - 외부 의존성 0 (데모) · Supabase 연결 시에만 REST/WebSocket 사용
@@ -71,7 +71,7 @@
   ];
   /* 지도 모드별 viewBox · 단위당 화면 px (1920×1080 · map-box 880×706 기준) */
   var MAP_VIEWS = {
-    nation: { vb: [-76, -14, 775, 622], u: 880 / 775, label: '전국 경과일 히트맵' },
+    nation: { vb: [8, 18, 606, 486.4], u: 880 / 606, label: '전국 경과일 히트맵' },
     dg:     { vb: [272, 175, 222, 178], u: 880 / 222, label: '대구·경북 경과일 히트맵' }
   };
   var DG_S = 1.055 / (880 / 222);   // v1.1 좌표 단위 → v1.2 대구·경북 좌표 단위 (화면 크기 동일 유지)
@@ -87,8 +87,8 @@
     'F-43': { label: '거제',       side: 'right', dy: 5 },
     'F-44': { label: '산청',       side: 'left',  dy: 7 }
   };
-  /* 대구·경북 클러스터 라벨 (전국 모드) — 화면(880×706) 기준 좌상단 */
-  var NATION_CLUSTER = { siteId: 'F-05', label: '대구·경북', sx: 600, sy: 362 };
+  /* 대구·경북 클러스터 라벨 (전국 모드) — v1.8: 내륙 확대 viewBox에 맞춘 지도 좌표 */
+  var NATION_CLUSTER = { siteId: 'F-05', label: '대구·경북', x: 456, y: 336, lx: 447, ly: 322 };
 
   var MODELS = ['도요타 8FBR15', '니찌유 FBR15', '두산 BR20S', '스미토모 1.5t', '클라크 C25', '도요타 7FBRS15', '니찌유 FBR18'];
   var ENGINE_MODELS = ['두산 D30S', '현대 30D', '도요타 8FD25', '도요타 8FGL15'];   // 디젤·디젤·디젤·LPG
@@ -935,6 +935,17 @@
     var shown = 0;
     var demo = state.mode === 'demo';
     var pillSites = [];
+    /* v1.8: 지도 프레임 안쪽으로 이름표를 클램핑 — 동쪽 끝 업체도 라벨이 잘리지 않는다 */
+    var vbN = MAP_VIEWS.nation.vb;
+    var safeX0 = vbN[0] + 7 / u, safeX1 = vbN[0] + vbN[2] - 7 / u;
+    var safeY0 = vbN[1] + 7 / u, safeY1 = vbN[1] + vbN[3] - 7 / u;
+    function clampNationPill(px, py, w) {
+      if (px < safeX0) px = safeX0;
+      if (px + w > safeX1) px = safeX1 - w;
+      if (py < safeY0) py = safeY0;
+      if (py + PILL.h > safeY1) py = safeY1 - PILL.h;
+      return { x: px, y: py };
+    }
     D.siteInfos.forEach(function (info) {
       if (info.vDays == null) return;
       var s = info.site;
@@ -956,11 +967,13 @@
         var w = pillW(hub.label, meta);
         var dy = (hub.dy || 0) / u;
         var px, py;
-        if (hub.side === 'left') { px = x - w - 11; py = y + dy; }
-        else if (hub.side === 'right') { px = x + 11; py = y + dy; }
+        var leftX = x - w - 11, rightX = x + 11;
+        if (hub.side === 'left') { px = leftX < safeX0 ? rightX : leftX; py = y + dy; }
+        else if (hub.side === 'right') { px = rightX + w > safeX1 ? leftX : rightX; py = y + dy; }
         else if (hub.side === 'above') { px = x - w / 2; py = y - PILL.h - 9 + dy; }
         else { px = x - w / 2; py = y + 9 + dy; }
         px += (hub.dx || 0) / u;
+        var cl = clampNationPill(px, py, w); px = cl.x; py = cl.y;
         out.push(pinPill(px, py, w, hub.label, meta, c, s.id));
       } else {
         out.push('<g class="pin dot" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과(주기 ' + (info.cycle || globalCycle()) + '일) · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
@@ -980,7 +993,7 @@
         if (ii.vDays == null) return;
         occ.push({ x0: ii.site.x - 7, y0: ii.site.y - 7, x1: ii.site.x + 7, y1: ii.site.y + 7 });
       });
-      var minX = -76 + 8 / u, maxX = -76 + 870 / u, minY = -14 + 48 / u, maxY = -14 + 664 / u;
+      var minX = safeX0, maxX = safeX1, minY = safeY0, maxY = safeY1;
       var placed = [];
       // 우선순위: 초과·주의(빨강/주황) 먼저, 그다음 오래된 업체 순
       var order = pillSites.slice().sort(function (a, b) {
@@ -1030,8 +1043,9 @@
         dgSites.forEach(function (ii) { cUnits += ii.vUnitN; if (CLS_RANK[ii.vCls] > CLS_RANK[worst]) worst = ii.vCls; });
         var nm = NATION_CLUSTER.label, mt = dgSites.length + '곳 · ' + cUnits + '대';
         var w2 = pillW(nm, mt);
-        var cxp = -76 + NATION_CLUSTER.sx / u, cyp = -14 + NATION_CLUSTER.sy / u;
-        var tx = -76 + 570 / u, ty = -14 + 366 / u;
+        var cl2 = clampNationPill(NATION_CLUSTER.x, NATION_CLUSTER.y, w2);
+        var cxp = cl2.x, cyp = cl2.y;
+        var tx = NATION_CLUSTER.lx, ty = NATION_CLUSTER.ly;
         out.push('<line x1="' + r2(cxp) + '" y1="' + r2(cyp + PILL.h * 0.55) + '" x2="' + r2(tx) + '" y2="' + r2(ty) + '" stroke="#60A5FA" stroke-opacity=".5" stroke-width="1.1" stroke-dasharray="2.4 2.2"/>');
         out.push(pinPill(cxp, cyp, w2, nm, mt, worst, null, 'cluster', 'to-dg'));
       }
@@ -2561,7 +2575,7 @@
     var pin = $('tvGatePass'); if (pin) pin.value = '';
     tvAcPending(false);
     var b = $('tvGateGo'); if (b) { b.disabled = false; b.textContent = '인증'; }
-    var ttl = $('tvGateTitle'); if (ttl) ttl.textContent = expired ? '사용 기한이 만료되었습니다' : '포크케어 관제판';
+    var ttl = $('tvGateTitle'); if (ttl) ttl.textContent = expired ? '사용 기한이 만료되었습니다' : '리프트체크 관제판';
     var txt = $('tvGateText');
     if (txt) txt.innerHTML = expired
       ? '사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력해 주세요</b>'
@@ -2740,7 +2754,7 @@
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용 — 게이트 화면에서도 읽을 수 있게 먼저 만든다)
     window.__forkcareTV = {
-      version: '1.7',
+      version: '1.8',
       getCycle: function () { return { global: globalCycle(), sites: siteCycleMap() }; },
       getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
       liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },

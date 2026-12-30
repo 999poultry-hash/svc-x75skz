@@ -1,5 +1,5 @@
 /* =========================================================================
- * 포크케어 (ForkCare) — 현장 정기 방문·증류수·점검 관리 PWA 프로토타입
+ * 리프트체크 (LiftCheck) — 현장 정기 방문·증류수·점검 관리 PWA 프로토타입
  * 서버 비용 없음: localStorage(장비·방문기록 메타) + IndexedDB(압축 사진)
  * 디자인: work/care-app-v2 확정 v2 시안 (색상·폰트·레이아웃 계승)
  * v1.6: 방문 주기 사용자 설정 — 전체 기본(15/30/45/60/직접) + 업체별 개별 주기,
@@ -650,7 +650,7 @@
       lat: typeof unit.lat === 'number' ? unit.lat : null,
       lng: typeof unit.lng === 'number' ? unit.lng : null,
       unit_count: 1,
-      memo: '포크케어 현장 앱에서 자동 등록'
+      memo: '리프트체크 현장 앱에서 자동 등록'
     };
     return cloudJson('/rest/v1/sites', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(body) })
       .then(function (rows) {
@@ -1600,7 +1600,7 @@
   }
   function notFound(msg) {
     return '<section class="screen">' +
-      '<header class="topbar"><button class="icon-btn" data-back="#/map" aria-label="뒤로">' + icon('i-back') + '</button><div class="topbar-title">포크케어</div></header>' +
+      '<header class="topbar"><button class="icon-btn" data-back="#/map" aria-label="뒤로">' + icon('i-back') + '</button><div class="topbar-title">리프트체크</div></header>' +
       '<div class="notfound"><b>' + esc(msg || '장비를 찾을 수 없어요') + '</b><span>목록으로 돌아가 다시 선택해 주세요.</span>' +
       '<button data-goto="#/units">장비 목록으로</button></div>' + tabbar('units') + '</section>';
   }
@@ -1640,8 +1640,8 @@
         (d[3] ? '<i class="dot ' + d[3] + '"></i>' : '') + d[1] + ' <b>' + d[2] + '</b></button>';
     }).join('');
     return '<section class="screen screen-map">' +
-      '<header class="map-head"><div class="brand"><span class="brand-mark">' + icon('i-fork') + '</span>' +
-      '<div><div class="brand-name">포크케어</div><div class="brand-sub">전국 정기관리 · TV 관제판 연동</div></div></div>' +
+      '<header class="map-head"><div class="brand"><span class="brand-mark"><img src="./icon-192.png" alt=""></span>' +
+      '<div><div class="brand-name">리프트체크</div><div class="brand-sub">전국 정기관리 · TV 관제판 연동</div></div></div>' +
       '<div class="head-right"><a class="tv-btn" id="tvOpenBtn" href="' + TV_URL + '" target="_blank" rel="noopener" aria-label="TV 관제판 열기" title="TV 관제판 열기">' + icon('i-tv') + 'TV 관제판</a>' +
       '<span class="today-chip">' + md(today) + ' ' + weekdayKOR(today) + '</span>' +
       '<button class="gear-btn" id="openSettings" type="button" aria-label="설정 · 연동" title="설정 · 연동">' + icon('i-gear') + '<i class="cfg-dot" id="cfgDot"></i></button></div></header>' +
@@ -2217,7 +2217,7 @@
       : '<div class="chart-empty">촬영된 증빙 사진이 없습니다</div>';
     return '<section class="screen screen-report">' +
       '<header class="rp-top">' + (pub ? '' : '<button class="icon-btn rp-back no-print" data-back="#/unit/' + u.id + '" aria-label="뒤로">' + icon('i-back') + '</button>') +
-      '<div class="rp-brand"><span class="brand-mark">' + icon('i-fork') + '</span><span>포크케어 · 정기점검 완료보고서</span></div>' +
+      '<div class="rp-brand"><span class="brand-mark"><img src="./icon-192.png" alt=""></span><span>리프트체크 · 정기점검 완료보고서</span></div>' +
       '<span class="rp-doc">' + reportDocNo(v, u) + '</span></header>' +
       '<div class="rp-body">' +
       '<div class="rp-hero"><span class="rp-check">' + icon('i-check') + '</span><div class="rp-hero-txt"><h1>' + esc(reportTitle(v)) + '</h1>' +
@@ -2238,7 +2238,7 @@
     var u = x.u;
     var d = dateOnly(v.at);
     var lines = [];
-    lines.push('[포크케어] ' + reportTitle(v) + ' 보고서');
+    lines.push('[리프트체크] ' + reportTitle(v) + ' 보고서');
     lines.push('업체: ' + u.company);
     lines.push('장비: ' + u.id + ' · ' + u.histModel);
     if (v.eng) {
@@ -2299,18 +2299,18 @@
     var cells = list.map(function (u) {
       var shortModel = u.model.replace(/\s*\([^)]*\)\s*/, '');
       return '<div class="qs-cell"><div class="qs-qr">' + qrSvg(unitQRUrl(u.id)) + '</div><div class="qs-body">' +
-        '<div class="qs-brandrow"><span class="brand-mark">' + icon('i-fork') + '</span>포크케어</div>' +
+        '<div class="qs-brandrow"><span class="brand-mark"><img src="./icon-192.png" alt=""></span>리프트체크</div>' +
         '<div class="qs-id">' + u.id + '</div>' +
         '<div class="qs-model">' + esc(shortModel) + ' · ' + esc(u.company) + '</div>' +
         '<div class="qs-scan">' + icon('i-qr') + '스캔하면 방문 기록 · 이력 확인</div>' +
         '<span class="qs-code">관리코드 FC-' + u.id.replace('F-', '') + '</span>' +
         '</div></div>';
     }).join('');
-    return '<div class="qs-head"><span class="brand-mark">' + icon('i-fork') + '</span><div class="qs-title">포크케어 · 방수 QR 스티커 시트 <small>(A4 · 8칸)</small></div></div>' +
+    return '<div class="qs-head"><span class="brand-mark"><img src="./icon-192.png" alt=""></span><div class="qs-title">리프트체크 · 방수 QR 스티커 시트 <small>(A4 · 8칸)</small></div></div>' +
       '<div class="qs-info"><span>' + icon('i-map') + '부착 위치 권장: 운전석 안쪽 철판 / 배터리 커버 안쪽</span><i></i>' +
       '<span>' + icon('i-cloud') + '기름·스크래치 방지 유포지 코팅 권장</span></div>' +
       '<div class="qs-grid">' + cells + '</div>' +
-      '<div class="qs-foot">※ 스캔하면 포크케어의 해당 장비 방문 기록 화면이 바로 열립니다. · 여백 없이 실제 크기로 인쇄하세요.</div>';
+      '<div class="qs-foot">※ 스캔하면 리프트체크의 해당 장비 방문 기록 화면이 바로 열립니다. · 여백 없이 실제 크기로 인쇄하세요.</div>';
   }
   function viewSheet() {
     var ids = sheetIds();
@@ -2389,7 +2389,7 @@
     stopCameraScan();
     var id = unitIdFromQR(raw);
     if (id && unitById(id)) finishScan(id);
-    else toast('포크케어 장비 QR이 아니에요');
+    else toast('리프트체크 장비 QR이 아니에요');
   }
   function startCameraScan() {
     var stateEl = document.getElementById('scanState');
@@ -3159,7 +3159,7 @@
   var publicMode = false;
   var publicVisitId = null;
   function publicNotFoundHTML() {
-    return '<section class="screen screen-report"><header class="rp-top"><div class="rp-brand"><span class="brand-mark">' + icon('i-fork') + '</span><span>포크케어 · 정기점검 완료보고서</span></div></header>' +
+    return '<section class="screen screen-report"><header class="rp-top"><div class="rp-brand"><span class="brand-mark"><img src="./icon-192.png" alt=""></span><span>리프트체크 · 정기점검 완료보고서</span></div></header>' +
       '<div class="rp-body"><div class="pub-empty"><b>보고서를 찾을 수 없습니다</b>' +
       '<p>링크가 잘못되었거나 만료된 보고서입니다.<br>담당자에게 다시 공유를 요청해 주세요.</p></div></div></section>';
   }
@@ -3693,7 +3693,7 @@
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
-    version: '1.7.0',
+    version: '1.8.0',
     tvUrl: TV_URL,
     getAccess: function () {
       var lic = acLoad();

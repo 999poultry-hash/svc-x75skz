@@ -1,4 +1,4 @@
-# 포크케어 실시간 TV 관제판 — Supabase 무료 연결 가이드 (5분)
+# 리프트체크 실시간 TV 관제판 — Supabase 무료 연결 가이드 (5분)
 
 관제판 주소: **https://999poultry-hash.github.io/svc-x75skz/forkcare/tv/**
 

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>포크케어 — 정기 방문·증류수·점검 관리</title>
+<title>리프트체크 — 정기 방문·증류수·점검 관리</title>
 <meta name="description" content="임대 지게차 정기 방문·증류수 보충·점검을 현장에서 바로 기록하고 고객에게 완료 보고서를 보여주는 현장 관리 앱">
-<meta name="theme-color" content="#1B5CE5">
+<meta name="theme-color" content="#E85D4A">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="포크케어">
+<meta name="apple-mobile-web-app-title" content="리프트체크">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -213,12 +213,13 @@
 
 <div id="app"><div id="view" aria-live="polite"></div></div>
 <div id="modal-root"></div>
-<!-- v1.5 : 원격 접근 제어 — 공용 비밀번호 + 담당자 이름 · v1.6 : 방문 주기 사용자 설정 · v1.7 : 게이트 안내 문구 정리 -->
+<!-- v1.8 : 브랜드 리뉴얼 — 리프트체크 · 코랄·앰버 아이콘 -->
 <div id="fcGate" class="authscr" role="dialog" aria-modal="true" aria-labelledby="fcGateTitle" hidden>
   <div class="authwrap">
-    <div class="authmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v14h4M8 17h14M8 3v9M15 3v9h4"/><rect x="10.6" y="12.6" width="2.6" height="2.6" rx=".6" fill="currentColor" stroke="none"/></svg></div>
+    <div class="authmark"><img src="./icon-192.png" alt="리프트체크"></div>
     <div class="authrule"></div>
-    <p class="authkick">FORKCARE · FIELD ACCESS CONTROL</p>
+    <p class="authbrand">리프트체크</p>
+    <p class="authkick">LIFTCHECK · FIELD ACCESS CONTROL</p>
     <h2 class="authtitle" id="fcGateTitle">사용 권한 인증</h2>
     <p class="authtxt" id="fcGateText">공용 비밀번호와 담당자 이름을 입력해 주세요</p>
     <div id="fcGateBody">
@@ -234,14 +235,14 @@
       <span id="fcGateWaitTxt">관리자가 서버 설정을 완료하면 인증할 수 있습니다.</span>
       <button type="button" class="lkbtn ghost" id="fcGateRetry">다시 확인</button>
     </div>
-    <p class="lkfoot" id="fcGateFoot">포크케어 v1.7 · 현장 방문 관리</p>
+    <p class="lkfoot" id="fcGateFoot">리프트체크 v1.8 · 현장 방문 관리</p>
   </div>
 </div>
 <div id="fcLock" class="authscr" role="dialog" aria-modal="true" aria-labelledby="fcLockTitle" hidden>
   <div class="authwrap">
     <div class="authmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.5 10.5V7.6a3.5 3.5 0 0 1 7 0v2.9"/></svg></div>
     <div class="authrule"></div>
-    <p class="authkick">FORKCARE · ACCESS LOCKED</p>
+    <p class="authkick">LIFTCHECK · ACCESS LOCKED</p>
     <h2 class="authtitle" id="fcLockTitle">일시적으로 사용이 중지되었습니다</h2>
     <p class="authtxt">서비스 이용이 일시 중지되었습니다.<br>잠시 후 다시 확인해 주세요.</p>
     <button type="button" class="lkbtn ghost" id="fcLockRetry">다시 확인</button>
@@ -254,7 +255,7 @@
       </div>
     </div>
     <p class="lkmsg" id="fcLockMsg" role="status" aria-live="polite"></p>
-    <p class="lkfoot">포크케어 v1.7 · 현장 방문 관리</p>
+    <p class="lkfoot">리프트체크 v1.8 · 현장 방문 관리</p>
   </div>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
