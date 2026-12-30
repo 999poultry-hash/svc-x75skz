@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>포크케어 · 전국 실시간 관제 (LIVE)</title>
 <meta name="description" content="포크케어 실시간 TV 웹 관제판 — 전국 지게차 정기 방문·증류수·엔진 정기검사 관제">
-<link rel="stylesheet" href="./styles.css?v=16">
-<script src="./app.js?v=16" defer></script>
+<link rel="stylesheet" href="./styles.css?v=17">
+<script src="./app.js?v=17" defer></script>
 </head>
 <body>
 <div id="viewport">
@@ -425,7 +425,7 @@
     <div class="ms-item"><span>전동 / 엔진</span><b id="msPower">-</b></div>
     <div class="ms-item last"><span>평균 방문 간격</span><b id="msGap">-</b></div>
     <div class="ms-ro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/></svg><span>보기 전용 · 수정은 현장 앱에서만</span></div>
-    <div class="ms-ver">FORKCARE FIELD DASHBOARD · LIVE v1.6 · 1920×1080</div>
+    <div class="ms-ver">FORKCARE FIELD DASHBOARD · LIVE v1.7 · 1920×1080</div>
   </footer>
 
 
@@ -519,13 +519,13 @@
 <div class="toast" id="toast" role="status"></div>
 </div><!-- /#stage -->
 
-<!-- v1.5 : 원격 접근 제어 — 처음 1회 공용 비밀번호 입력 후 180일 유지 · v1.6 : 방문 주기 반영 -->
+<!-- v1.5 : 원격 접근 제어 — 처음 1회 공용 비밀번호 입력 후 유지 · v1.6 : 방문 주기 반영 · v1.7 : 게이트 안내 문구 정리 -->
 <div id="tvGate" class="tvgate" role="dialog" aria-modal="true" aria-labelledby="tvGateTitle" hidden>
   <div class="tvgate-card">
     <div class="tvgate-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v14h4M8 17h14M8 3v9M15 3v9h4"/><rect x="10.6" y="12.6" width="2.6" height="2.6" rx=".6" fill="#FFFFFF" stroke="none"/></svg></div>
     <div class="tvgate-kick">FORKCARE · FIELD OPERATIONS · ACCESS CONTROL</div>
     <h1 id="tvGateTitle">포크케어 관제판</h1>
-    <p class="tvgate-txt" id="tvGateText">공용 비밀번호를 입력해 주세요<br><b>한 번 인증하면 180일간 유지되어, 계속 켜 둔 TV는 다시 묻지 않습니다</b></p>
+    <p class="tvgate-txt" id="tvGateText">공용 비밀번호를 입력해 주세요</p>
     <div class="tvgate-form" id="tvGateBody">
       <div class="tvgate-row" id="tvGateRow">
         <input id="tvGatePass" type="password" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" placeholder="공용 비밀번호" aria-label="공용 비밀번호">
@@ -538,7 +538,7 @@
       <span id="tvGateWaitTxt">관리자가 서버 설정을 완료하면 인증할 수 있습니다.</span>
       <button type="button" id="tvGateRetry" class="tvgate-btn ghost">다시 확인</button>
     </div>
-    <div class="tvgate-foot">FORKCARE FIELD DASHBOARD · TV v1.6</div>
+    <div class="tvgate-foot">FORKCARE FIELD DASHBOARD · TV v1.7</div>
   </div>
 </div>
 <div id="tvLock" class="tvgate" role="dialog" aria-modal="true" aria-labelledby="tvLockTitle" hidden>
@@ -554,7 +554,7 @@
       <button type="button" id="tvLockGo" class="tvgate-btn">해제</button>
     </div>
     <p class="tvgate-msg" id="tvLockMsg" role="status" aria-live="polite"></p>
-    <div class="tvgate-foot">FORKCARE FIELD DASHBOARD · TV v1.6</div>
+    <div class="tvgate-foot">FORKCARE FIELD DASHBOARD · TV v1.7</div>
   </div>
 </div>
 </div><!-- /#viewport -->

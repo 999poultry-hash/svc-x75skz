@@ -2443,9 +2443,9 @@
     };
   }
 
-  /* ─────────────── v1.5 원격 접근 제어 (공용 비밀번호 · 180일 토큰 · 긴급 잠금) ───────────────
+  /* ─────────────── v1.5 원격 접근 제어 (공용 비밀번호 · 장기 토큰 · 긴급 잠금) ───────────────
    *  - 처음 1회 공용 비밀번호 입력 → app_access_verify('forkcare','passcode') → localStorage['forkcare.tv.access.v1']
-   *  - 한 번 인증하면 180일간 유지 (오프라인에서도 바로 켜짐) · 비밀번호·해시는 기기에 저장하지 않음
+   *  - 한 번 인증하면 장기간 유지 (오프라인에서도 바로 켜짐) · 비밀번호·해시는 기기에 저장하지 않음
    *  - 서버에 forkcare 설정 행이 없으면 '원격 인증 설정 대기 중' + 다시 확인 버튼
    *  - 백그라운드 app_access_check 로 lock_all(긴급 잠금) · passcode_version(비번 변경) 반영 */
   var TV_AC_APP = 'forkcare';
@@ -2564,8 +2564,8 @@
     var ttl = $('tvGateTitle'); if (ttl) ttl.textContent = expired ? '사용 기한이 만료되었습니다' : '포크케어 관제판';
     var txt = $('tvGateText');
     if (txt) txt.innerHTML = expired
-      ? '180일 사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력하면 180일 연장됩니다</b>'
-      : '공용 비밀번호를 입력해 주세요<br><b>한 번 인증하면 180일간 유지되어, 계속 켜 둔 TV는 다시 묻지 않습니다</b>';
+      ? '사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력해 주세요</b>'
+      : '공용 비밀번호를 입력해 주세요';
     tvAcSetMsg('tvGateMsg', '');
     tvAcProbe();
   }
@@ -2740,7 +2740,7 @@
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용 — 게이트 화면에서도 읽을 수 있게 먼저 만든다)
     window.__forkcareTV = {
-      version: '1.6',
+      version: '1.7',
       getCycle: function () { return { global: globalCycle(), sites: siteCycleMap() }; },
       getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
       liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },
@@ -2766,7 +2766,7 @@
 
     document.addEventListener('visibilitychange', tvAcResume);
     setInterval(function () { var l = tvAcLoad(); if (l && !tvAcBlocked()) tvAcBgCheck(l); }, 60000);
-    /* v1.5: 인증 전에는 관제판 데이터를 불러오지 않는다 (게이트 → 180일 토큰 → 실시간 관제) */
+    /* v1.5: 인증 전에는 관제판 데이터를 불러오지 않는다 (게이트 → 장기 토큰 → 실시간 관제) */
     var lic = tvAcLoad();
     if (lic) {
       var now = tvAcNow(lic);

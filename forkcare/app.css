@@ -745,7 +745,7 @@
 .memo-input::placeholder{color:#9AA6B5;font-weight:600}
 .memo-input:focus{outline:none;border-color:#1B5CE5;box-shadow:0 0 0 3px rgb(27 92 229/.12)}
 
-/* ── v1.5: 원격 접근 제어 (공용 비밀번호 + 담당자 이름 · 180일 토큰) ── */
+/* ── v1.5: 원격 접근 제어 (공용 비밀번호 + 담당자 이름 · 장기 토큰) ── */
 #app[hidden]{display:none!important}
 .authscr{position:fixed;inset:0;z-index:5000;display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px));background:radial-gradient(520px 360px at 50% -10%, #DCE8FC 0%, transparent 70%), linear-gradient(180deg,#F7FAFF 0%,#E9F1FD 100%);overflow-y:auto}
 .authscr[hidden]{display:none!important}

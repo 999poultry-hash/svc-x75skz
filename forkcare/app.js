@@ -4,11 +4,14 @@
  * 디자인: work/care-app-v2 확정 v2 시안 (색상·폰트·레이아웃 계승)
  * v1.6: 방문 주기 사용자 설정 — 전체 기본(15/30/45/60/직접) + 업체별 개별 주기,
  *       하드코딩 30일/45일 제거·주기별 동적 임박 계산, sites.visit_cycle_days 연동
+ * v1.7: TV 관제판 버튼 절대 URL + APK(네이티브)에서는 폰 기본 브라우저로 열기,
+ *       게이트 안내 문구 정리
  * ========================================================================= */
 (function () {
   'use strict';
 
   var APP_BASE = 'https://999poultry-hash.github.io/svc-x75skz/forkcare/';
+  var TV_URL = APP_BASE + 'tv/';                     /* v1.7 : TV 관제판 절대 URL (APK WebView 밖 → 폰 기본 브라우저) */
   var LS_KEY = 'forkcare.state.v1';
   var CH_NAME = 'forkcare-live';                      // TV 관제판(/forkcare/tv/)과 같은 BroadcastChannel
   var LS_SB = 'forkcare.supabase.v1';                 // { url, key } — 비어 있으면 100% 로컬
@@ -995,7 +998,7 @@
       '<div class="set-sec">' +
         '<div class="set-h"><span>' + icon('i-tv') + 'TV 관제판</span><span class="set-tag">실시간</span></div>' +
         '<div class="set-desc">TV 관제판은 실서버를 통해 다른 기기와도 자동으로 이어집니다. 같은 브라우저에서는 <b>기록 저장 즉시</b> 반영됩니다.</div>' +
-        '<a class="set-tv-link" id="openTvFromSet" href="./tv/" target="_blank" rel="noopener">' + icon('i-tv') + 'TV 관제판 열기' + icon('i-chev') + '</a>' +
+        '<a class="set-tv-link" id="openTvFromSet" href="' + TV_URL + '" target="_blank" rel="noopener">' + icon('i-tv') + 'TV 관제판 열기' + icon('i-chev') + '</a>' +
       '</div>' +
       '<div class="set-sec">' +
         '<div class="set-h"><span>' + icon('i-cloud') + 'Supabase 실서버 연동</span><span class="set-tag">' + (cloud.mode === 'default' ? '기본 실서버' : cloud.mode === 'custom' ? '직접 입력' : '로컬 모드') + '</span></div>' +
@@ -1639,7 +1642,7 @@
     return '<section class="screen screen-map">' +
       '<header class="map-head"><div class="brand"><span class="brand-mark">' + icon('i-fork') + '</span>' +
       '<div><div class="brand-name">포크케어</div><div class="brand-sub">전국 정기관리 · TV 관제판 연동</div></div></div>' +
-      '<div class="head-right"><a class="tv-btn" id="tvOpenBtn" href="./tv/" target="_blank" rel="noopener" aria-label="TV 관제판 열기" title="TV 관제판 열기">' + icon('i-tv') + 'TV 관제판</a>' +
+      '<div class="head-right"><a class="tv-btn" id="tvOpenBtn" href="' + TV_URL + '" target="_blank" rel="noopener" aria-label="TV 관제판 열기" title="TV 관제판 열기">' + icon('i-tv') + 'TV 관제판</a>' +
       '<span class="today-chip">' + md(today) + ' ' + weekdayKOR(today) + '</span>' +
       '<button class="gear-btn" id="openSettings" type="button" aria-label="설정 · 연동" title="설정 · 연동">' + icon('i-gear') + '<i class="cfg-dot" id="cfgDot"></i></button></div></header>' +
       '<div class="map-summary"><div class="sum-left"><span class="sum-cap">오늘 챙길 곳</span><b class="sum-num">' + c.todayNeed + '</b><span class="sum-unit">곳</span></div>' +
@@ -3129,10 +3132,10 @@
   }
 
   /* ---------------------------------------------------------------------
-   * 13. v1.5 원격 접근 제어 — 공용 비밀번호 + 담당자 이름 (180일 토큰)
+   * 13. v1.5 원격 접근 제어 — 공용 비밀번호 + 담당자 이름 (장기 오프라인 토큰)
    *  - 첫 실행: 공용 비밀번호 + 본인 이름 → RPC app_access_verify('forkcare','passcode')
-   *    → localStorage['forkcare.access.v1'] 에 180일 토큰 저장 (비밀번호·해시는 기기에 저장하지 않음)
-   *  - 인증 후 180일은 오프라인에서도 바로 열린다.
+   *    → localStorage['forkcare.access.v1'] 에 장기 토큰 저장 (비밀번호·해시는 기기에 저장하지 않음)
+   *  - 인증 후 기간 동안은 오프라인에서도 바로 열린다.
    *  - 서버에 forkcare 설정 행이 아직 없으면(app_not_found/null) '원격 인증 설정 대기 중' + 재시도 버튼
    *  - 백그라운드 app_access_check 로 lock_all(긴급 잠금) · passcode_version(비번 변경) 반영
    * ------------------------------------------------------------------- */
@@ -3416,8 +3419,8 @@
     var ttl = acEl('fcGateTitle'); if (ttl) ttl.textContent = expired ? '사용 기한이 만료되었습니다' : '사용 권한 인증';
     var txt = acEl('fcGateText');
     if (txt) txt.innerHTML = expired
-      ? '180일 사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력하면 180일 연장됩니다</b>'
-      : '공용 비밀번호와 담당자 이름을 입력해 주세요<br><b>인증 후 180일간 오프라인 사용 가능</b>';
+      ? '사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력해 주세요</b>'
+      : '공용 비밀번호와 담당자 이름을 입력해 주세요';
     acSetMsg('fcGateMsg', '');
     acProbeConfig();
   }
@@ -3628,15 +3631,48 @@
     }
   }
 
+  /* ── v1.7 : TV 관제판 버튼 — 절대 URL · APK(네이티브)에서는 폰 기본 브라우저로 열기 ──
+   *  - 웹 PWA : <a href="…/forkcare/tv/" target="_blank"> 기본 동작(새 탭)
+   *  - APK(Capacitor WebView) : 상대경로 ./tv/ 는 https://localhost/tv/ 로 풀려 웹뷰 안에서 열리려다 실패했다.
+   *      1) MainActivity @JavascriptInterface ForkCareNative.openExternal(url) → Intent.ACTION_VIEW (기본 브라우저)
+   *      2) 없으면 window.open(url, '_system') → 안 되면 location.href = url
+   *         → Capacitor BridgeWebViewClient.shouldOverrideUrlLoading → Bridge.launchIntent
+   *           (appUrl https://localhost 와 다른 호스트 → Intent.ACTION_VIEW 로 시스템 브라우저 열림) */
+  function tvIsNative() {
+    return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  }
+  function openTvDashboard(e) {
+    if (!tvIsNative()) return false;                 /* 웹: 기본 새 탭 링크 */
+    if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
+    try {
+      if (window.ForkCareNative && typeof window.ForkCareNative.openExternal === 'function') {
+        window.ForkCareNative.openExternal(TV_URL);
+        return true;
+      }
+    } catch (err) {}
+    try {
+      var w = window.open(TV_URL, '_system');
+      if (w) return true;
+    } catch (err2) {}
+    location.href = TV_URL;                          /* shouldOverrideUrlLoading → 외부 브라우저 */
+    return true;
+  }
+  function onDocClickTv(e) {
+    var t = e.target;
+    var a = (t && t.closest) ? t.closest('#tvOpenBtn, #openTvFromSet') : null;
+    if (a) openTvDashboard(e);
+  }
+
   function init() {
     loadCloudCfg(); loadCloudPending(); loadCloudCatalog();
     acBindUi();
+    document.addEventListener('click', onDocClickTv, true);   /* v1.7 : TV 관제판 버튼 (APK에서 외부 브라우저) */
     document.addEventListener('visibilitychange', acResume);
     setInterval(function () {
       var l = acLoad();
       if (l && !acBlocked()) acBgCheck(l);
     }, 60000);
-    /* v1.5: 인증 전에는 앱 화면을 그리지 않는다 (게이트 → 180일 토큰 → 앱) */
+    /* v1.5: 인증 전에는 앱 화면을 그리지 않는다 (게이트 → 장기 토큰 → 앱) */
     var lic = acLoad();
     /* v1.6: 인증 토큰이 없어도 #/report/{id} 는 공개 열람 — 게이트 없이 그 1건만 */
     var bootRoute = parseRoute();
@@ -3657,7 +3693,8 @@
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
-    version: '1.6.0',
+    version: '1.7.0',
+    tvUrl: TV_URL,
     getAccess: function () {
       var lic = acLoad();
       return {
