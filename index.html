@@ -104,11 +104,12 @@ h1 .badge{display:inline-block;vertical-align:2px;margin-left:6px;
 /* 제조사 칩: 공식 CI 로고 띠 + 이름 + 건수 */
 .chip.has-ci{min-height:76px;padding:5px 2px 6px;gap:4px}
 .chip .ci{display:flex;align-items:center;justify-content:center;width:100%;height:28px;
-  padding:2px 4px;border-radius:5px;background:transparent;overflow:hidden}
+  padding:3px 6px;border-radius:8px;background:transparent;overflow:hidden}
 .chip .ci svg{display:block;width:100%;height:100%;overflow:hidden}
 .chip.has-ci .lbl{font-size:14.5px;letter-spacing:-.45px;line-height:1.1}
-/* 선택된(어두운 네이비) 버튼 위에서도 로고가 묻히지 않게 흰 알약 배경 */
-.chip.on .ci{background:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.85),0 1px 2px rgba(0,0,0,.28)}
+/* 선택된(어두운 네이비) 버튼 위에서도 로고가 묻히지 않게 흰 알약 배경 — v2.6 둥근 모서리·여백 정리 */
+.chip.on .ci{background:#fff;border-radius:10px;padding:3px 7px;box-shadow:0 0 0 1px rgba(255,255,255,.9),0 1px 2px rgba(0,0,0,.28)}
+.chip.on .ci svg{border-radius:3px}
 @media (max-width:359px){.chip .lbl{font-size:15px}.chip.has-ci .lbl{font-size:13.5px}}
 @media (max-width:329px){.chip .lbl{font-size:13.5px}.grid.m3 .chip .lbl{font-size:13px}
   .chip.has-ci .lbl{font-size:12.5px}}
@@ -788,11 +789,11 @@ ol.ftn li::before{content:counter(ft);position:absolute;left:0;top:2px;width:15p
 
   <div class="sp_brand sp_z">
     <div class="sp_wm">FORKCODE<em>PRO</em></div>
-    <div class="sp_orn"><i></i><b>v2.5 · 7,536 CODES</b><i></i></div>
+    <div class="sp_orn"><i></i><b>v2.6 · 7,536 CODES</b><i></i></div>
     <div class="sp_wmsub">PRECISION DIAGNOSTIC · <b>FIELD SCANNER</b></div>
   </div>
 
-  <div class="sp_tag sp_z">오늘도 무사히</div>
+  <div class="sp_tag sp_z">안전 제일</div>
 
   <div class="sp_spring"></div>
 
@@ -809,7 +810,7 @@ ol.ftn li::before{content:counter(ft);position:absolute;left:0;top:2px;width:15p
       <div class="sp_row pending" id="sprow4"><span class="sp_st">[..]</span><span class="sp_nm">TIRE SPEC</span><span class="sp_dot">·</span><span class="sp_ct">584 models</span><span class="sp_cur"></span></div>
       <div class="sp_row pending" id="sprow5"><span class="sp_st">[..]</span><span class="sp_nm">AUTH LICENSE</span><span class="sp_dot">·</span><span class="sp_ct">6M token</span><span class="sp_cur"></span></div>
     </div>
-    <div class="sp_pfoot">BUILD <b>v2.5</b> · ENGINE 7,536 / 92 MODELS / 584 TIRE · OFFLINE-READY</div>
+    <div class="sp_pfoot">BUILD <b>v2.6</b> · ENGINE 7,536 / 92 MODELS / 584 TIRE · OFFLINE-READY</div>
   </div>
 
   <div class="sp_foot sp_z"><span>안전</span><i>·</i><span>안전</span><i>·</i><span>안전</span></div>
@@ -821,13 +822,13 @@ ol.ftn li::before{content:counter(ft);position:absolute;left:0;top:2px;width:15p
     <div class="authrule"></div>
     <p class="authkick">SERVICE CODE · ACCESS CONTROL</p>
     <h2 class="authtitle" id="gatetitle">사용 권한 인증</h2>
-    <p class="authtxt">공용 비밀번호를 입력해 주세요<br><b>인증 후 6개월간 오프라인 사용 가능</b></p>
+    <p class="authtxt">공용 비밀번호를 입력해 주세요</p>
     <div class="authfield">
       <input class="authin" id="gatecode" type="password" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" placeholder="공용 비밀번호" aria-label="공용 비밀번호">
       <button type="button" class="lkgo" id="gatego">인증</button>
     </div>
     <p class="lkmsg" id="gatemsg" role="status" aria-live="polite"></p>
-    <p class="lkfoot" id="gatefoot">서비스코드 v2.5 · 제작 김기사</p>
+    <p class="lkfoot" id="gatefoot">서비스코드 v2.6 · 제작 김기사</p>
   </div>
 </div>
 <div id="expiry" class="authscr" role="dialog" aria-modal="true" aria-labelledby="exptitle" hidden>
@@ -883,7 +884,7 @@ ol.ftn li::before{content:counter(ft);position:absolute;left:0;top:2px;width:15p
     <div class="subrow">
       <div class="sub">제작 · <b>김기사</b> · king1004g@naver.com</div>
       <button class="ver" id="verbadge" type="button" aria-label="업데이트 내역 보기">
-        <span class="vnum" id="verbadge-v">v2.5</span><span class="chev" aria-hidden="true">›</span>
+        <span class="vnum" id="verbadge-v">v2.6</span><span class="chev" aria-hidden="true">›</span>
       </button>
     </div>
     <div class="tabs" id="tabs"></div>
@@ -1071,15 +1072,18 @@ var RKEY='fkl_recent_v1', RMAX=30;
 
 /* ---------------- v15 : 버전 표기 · 업데이트 내역 ----------------
    배포할 때는 APP_VERSION · APP_UPDATED 와 CHANGELOG 맨 위 항목만 고치면 된다.
-   배지는 헤더 부제 줄에 v2.5 로 뜨고, 누르면 아래에서 업데이트 내역 시트가 올라온다. */
-var APP_VERSION='2.5', APP_UPDATED='2026-12-27';
+   배지는 헤더 부제 줄에 v2.6 로 뜨고, 누르면 아래에서 업데이트 내역 시트가 올라온다. */
+var APP_VERSION='2.6', APP_UPDATED='2026-12-27';
 var CHANGELOG=[
-  {v:'2.5', date:'2026-12-27', title:'HEX PRO 스플래시 · 원격 공용 비밀번호 인증 · 6개월(180일) 사용기한 · 관리자 잠금해제 (7,536코드 · 92개 모델 · 타이어 584행)',
-   items:['시작 화면을 HEX PRO 정밀 계기판 스타일로 전면 교체했습니다 — 3.5초 부팅 시퀀스에서 0→100% 세그먼트 계측 바와 5단계 텔레메트리(JP-EV DB · KR-EV DB · KR-ENG DB · TIRE SPEC · AUTH LICENSE)가 순차 점등하고, 화면을 터치하면 즉시 건너뜁니다.',
-          '공용 비밀번호 기반 원격 접근 제어를 추가했습니다 — 첫 실행에서 1회 인증하면 기기 로컬에 180일(6개월) 사용 토큰을 저장해 오프라인에서도 바로 열리며, 인증 시각·만료 시각·패스코드 버전을 로컬 토큰으로 관리합니다.',
-          '백그라운드 RPC(2.5초 타임아웃)로 서버 상태를 확인해, 패스코드 버전이 올라가면 공용 비밀번호를 재입력하고 전체 잠금(lock_all)이 켜지면 잠금 화면으로 전환합니다. 관리자 인증 기기는 전체 잠금에서 예외로 동작합니다.',
-          '180일 만료 시 사용 기한 만료 화면에서 `신규 버전 다운로드` 또는 관리자 비밀번호로 180일 연장할 수 있으며, 만료 판정은 서버 시각과 기기 시각의 최댓값을 기준으로 합니다.',
-          '기존 로컬 날짜 만료 잠금과 4자리 해제 번호 경로를 제거하고, 시작 화면의 구형 마스코트 그래픽과 워드마크를 완전히 삭제했습니다. 에러코드 7,536 · 92개 모델 · 타이어 584행 데이터는 그대로 유지합니다.']},
+  {v:'2.6', date:'2026-12-27', title:'새 CUTE FORK 앱 아이콘 · 타이어 탭 전동/엔진 선택 UX 개선 · 시작 화면 문구 정비 (7,536코드 · 92개 모델 · 타이어 584행)',
+   items:['앱 아이콘을 새 CUTE FORK 디자인으로 교체했습니다 — 안드로이드 런처와 아이폰 홈 화면(PWA) 아이콘을 같은 디자인으로 통일했습니다.',
+          '타이어 규격 탭에서 제조사를 고른 뒤 `전동` 또는 `엔진`을 누르면 해당 구동의 전체 모델 규격 카드가 바로 아래에 표시되도록 개선했습니다. 첫 진입 시 목록을 숨기는 동작은 그대로이며, 선택된 제조사 카드 안의 로고 박스 모서리와 여백을 다듬었습니다.',
+          '시작 화면 문구를 `안전 제일`로 바꾸고 버전 표기를 v2.6으로 갱신했습니다. 에러코드 7,536 · 92개 모델 · 타이어 584행 데이터는 그대로 유지합니다.']},
+  {v:'2.5', date:'2026-12-27', title:'HEX PRO 스플래시 · 원격 접근 제어 및 보안 인증 적용 · 시작 화면 디자인 교체 (7,536코드 · 92개 모델 · 타이어 584행)',
+   items:['시작 화면 HEX PRO 디자인 교체 — 3.5초 부팅 시퀀스에서 0→100% 세그먼트 계측 바와 5단계 텔레메트리가 순차 점등하고, 화면을 터치하면 즉시 건너뜁니다.',
+          '원격 접근 제어 및 보안 인증 적용 — 처음 한 번 인증하면 정해진 사용 기간 동안 오프라인에서도 바로 사용할 수 있습니다.',
+          '사용 기한이 만료되면 만료 화면에서 신규 버전을 내려받거나 사용 기한을 연장할 수 있습니다.',
+          '구형 시작 화면 그래픽을 정리했습니다. 에러코드 7,536 · 92개 모델 · 타이어 584행 데이터는 그대로 유지합니다.']},
   {v:'2.4', date:'2026-12-27', title:'현대 전동 -7/-9/-X 25시리즈 2,314코드 · 두산 전동 9시리즈 498코드 · 클라크 엔진 1,297코드 통합 · 타이어 규격 2단계 선택 (총 7,536코드 · 92개 모델 · 타이어 584행)',
    items:['현대 전동 -7/-9/-X 라인 25개 시리즈의 공식 영문 서비스매뉴얼 ELECTRICAL SYSTEM(DIAGNOSTIC FAULT CODES) 표 2,328행을 판독해 기존 hy_b9과 겹치는 14행을 제거한 2,314코드를 시리즈 격리 키로 적재했습니다 — 전량 A등급(현대 공식 원문), ZAPI AC-2/AC-3·ACE2/ACE3·VCM·Curtis 세대별로 코드 의미가 달라 시리즈별 네임스페이스로 분리했습니다.',
           '국내 엔진 탭에 `클라크 엔진` 브랜드를 신설했습니다 — Clark 계기판 SM-661·OM-1045·S20~35 경고, Isuzu 4LE2X, Woodward MI-21(HMC Theta 2.4 LPG), PSI/EControls 4G 제어기, Clark SM-1024, IMPCO A36 ECM 8개 시리즈 1,297코드(A 1,120 · B 177). B등급 177코드는 카드와 상세 시트에 `검증 B` 배지로 표기하고 원인(CAUSE)·심각도 항목을 분리 표출했습니다.',
@@ -1795,7 +1799,11 @@ document.addEventListener('click',function(e){
   if(b.classList.contains('ecard')){ openEntry(LIST[parseInt(b.getAttribute('data-i'),10)]); return; }
   var role=b.getAttribute('data-role'), v=b.getAttribute('data-v');
   if(role==='maker'){ state.maker=v; state.model='all'; if(isTire()){ state.tireSer=''; state.tireFuel='전체'; state.tireShowAll=false; } }
-  else if(role==='fuel'){ state.tireFuel=v; if(isTire() && state.tireSer && state.tireSer!=='all'){ var scn=0; TIRE.forEach(function(t){ if(t.mk===state.maker && tireFam(t)===state.tireSer && (v==='전체'||(v==='전동'?t.fuel==='전동':t.fuel!=='전동'))) scn++; }); if(!scn) state.tireSer=''; } }
+  else if(role==='fuel'){ state.tireFuel=v; if(isTire() && state.maker!=='전체'){
+    /* v2.6 : 구동 버튼을 누르면 시리즈 칩만 바뀌고 카드가 숨는 대신, 해당 구동의 전체 모델 카드를 즉시 펼친다 */
+    if(state.tireSer && state.tireSer!=='all'){ var scn=0; TIRE.forEach(function(t){ if(t.mk===state.maker && tireFam(t)===state.tireSer && (v==='전체'||(v==='전동'?t.fuel==='전동':t.fuel!=='전동'))) scn++; }); if(!scn) state.tireSer='all'; }
+    else if(!state.tireSer){ state.tireSer='all'; }
+  } }
   else if(role==='ser'){ state.tireSer=v; }
   else { state.model=v; }
   state.limit=200; buildChips(); render();
@@ -1805,7 +1813,12 @@ document.addEventListener('click',function(e){
       if(ms2 && !ms2.hidden){ window.scrollTo(0, Math.max(0, ms2.getBoundingClientRect().top+window.pageYOffset-8)); return; }
     }
     var tcc2=document.getElementById('cnt');
-    if(tcc2 && !tcc2.hidden){ window.scrollTo(0, Math.max(0, tcc2.getBoundingClientRect().top+window.pageYOffset-10)); return; }
+    if(tcc2 && !tcc2.hidden){
+      /* v2.6 : 구동 선택으로 펼쳐진 카드 목록으로 자연스럽게 스크롤 */
+      var _ty=Math.max(0, tcc2.getBoundingClientRect().top+window.pageYOffset-10);
+      if(window.innerWidth && role==='fuel'){ try{ window.scrollTo({top:_ty, behavior:'smooth'}); return; }catch(e){} }
+      window.scrollTo(0, _ty); return;
+    }
   }
   window.scrollTo(0,0);
 });
@@ -1859,7 +1872,7 @@ var SC_APP='servicecode';
 var SC_KEY='sc_access_v2';
 var SC_DEV_KEY='sc_device_v1';
 var SC_CFG_KEY='sc_access_cfg_v1';
-var SC_DOWNLOAD_URL='https://drive.google.com/file/d/1v-tYOcxE8eP-wxkar1Wj6zdGxCple3GR/view';
+var SC_DOWNLOAD_URL='https://drive.google.com/file/d/1foR2KVDZcdOi7J_n_A_tbMg1V7wte5RQ/view';
 
 function nowSec(){ return Math.floor(Date.now()/1000); }
 function scDevice(){
