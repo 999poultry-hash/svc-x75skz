@@ -28,6 +28,8 @@
     { k: 'air', label: '에어클리너' }
   ];
   var STAFF = '김기사';
+  /* v1.5: 담당자 명단 — 예) ['김민수','이준호'] 를 채우면 첫 화면 이름칸이 선택 드롭다운으로 바뀐다 (비어 있으면 직접 입력) */
+  var STAFF_LIST = [];
   var WORK_TYPES = ['증류수 보충', '정기점검', '셀·충전기', '긴급수리'];
   var WORK_ORDER = ['정기점검', '증류수 보충', '셀·충전기', '긴급수리'];
   var WORK_SHORT = { '증류수 보충': '증류수', '정기점검': '정기점검', '셀·충전기': '셀·충전기', '긴급수리': '긴급수리' };
@@ -2848,9 +2850,365 @@
     render();
   }
 
-  function init() {
+  /* ---------------------------------------------------------------------
+   * 13. v1.5 원격 접근 제어 — 공용 비밀번호 + 담당자 이름 (180일 토큰)
+   *  - 첫 실행: 공용 비밀번호 + 본인 이름 → RPC app_access_verify('forkcare','passcode')
+   *    → localStorage['forkcare.access.v1'] 에 180일 토큰 저장 (비밀번호·해시는 기기에 저장하지 않음)
+   *  - 인증 후 180일은 오프라인에서도 바로 열린다.
+   *  - 서버에 forkcare 설정 행이 아직 없으면(app_not_found/null) '원격 인증 설정 대기 중' + 재시도 버튼
+   *  - 백그라운드 app_access_check 로 lock_all(긴급 잠금) · passcode_version(비번 변경) 반영
+   * ------------------------------------------------------------------- */
+  var AC_APP = 'forkcare';
+  var AC_KEY = 'forkcare.access.v1';
+  var AC_DEV_KEY = 'forkcare.device.v1';
+  var AC_WORKER_KEY = 'forkcare.worker.v1';
+  var AC_CFG_KEY = 'forkcare.access.cfg.v1';
+  var acBusy = false;
+  var acBgBusy = false;
+  var appBooted = false;
+
+  function acBase() { return String(cloud.url || SB_DEFAULT.url).replace(/\/+$/, ''); }
+  function acKeyVal() { return cloud.key || SB_DEFAULT.key; }
+  function acNowSec() { return Math.floor(Date.now() / 1000); }
+  function acDevice() {
+    try {
+      var d = localStorage.getItem(AC_DEV_KEY);
+      if (!d) {
+        var r = '';
+        try { if (window.crypto && crypto.randomUUID) r = String(crypto.randomUUID()).replace(/-/g, '').slice(0, 8); } catch (e) {}
+        if (!r) r = Math.random().toString(16).slice(2, 10);
+        d = 'd-' + r;
+        localStorage.setItem(AC_DEV_KEY, d);
+      }
+      return d;
+    } catch (e) { return 'd-unknown'; }
+  }
+  function acLoad() {
+    try {
+      var o = JSON.parse(localStorage.getItem(AC_KEY) || 'null');
+      if (o && o.v === 1 && typeof o.expires_at === 'number') return o;
+    } catch (e) {}
+    return null;
+  }
+  function acSave(l) { try { localStorage.setItem(AC_KEY, JSON.stringify(l)); if (l && l.worker_name) localStorage.setItem(AC_WORKER_KEY, String(l.worker_name)); } catch (e) {} }
+  function acSavedWorker() { try { return String(localStorage.getItem(AC_WORKER_KEY) || '').trim(); } catch (e) { return ''; } }
+  function acClear() { try { localStorage.removeItem(AC_KEY); } catch (e) {} }
+  function acCfg() { try { return JSON.parse(localStorage.getItem(AC_CFG_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function acCacheCfg(d) {
+    if (!d) return;
+    try {
+      var cur = acCfg();
+      if (typeof d.notice_msg === 'string') cur.notice_msg = d.notice_msg;
+      else if (d.notice_msg === null) cur.notice_msg = '';
+      localStorage.setItem(AC_CFG_KEY, JSON.stringify(cur));
+    } catch (e) {}
+  }
+  function acRpc(name, body, timeoutMs) {
+    var h = { apikey: acKeyVal(), 'Content-Type': 'application/json' };
+    if (/^eyJ/.test(acKeyVal())) h.Authorization = 'Bearer ' + acKeyVal();
+    var ctl = null, timer = null;
+    try { if (window.AbortController) ctl = new AbortController(); } catch (e) {}
+    var opts = { method: 'POST', headers: h, body: JSON.stringify(body || {}) };
+    if (ctl) opts.signal = ctl.signal;
+    if (timeoutMs) timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, timeoutMs);
+    return fetch(acBase() + '/rest/v1/rpc/' + name, opts).then(function (r) {
+      if (timer) clearTimeout(timer);
+      return r.text().then(function (txt) {
+        var data = null; try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
+        return { status: r.status, ok: r.ok, data: data, net: false };
+      });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      return { status: 0, ok: false, net: true, error: String((err && err.message) || err) };
+    });
+  }
+  function acRpcState(res) {
+    if (res.net) return 'network';
+    if (res.status === 404) return 'not_ready';
+    var c = res.data && res.data.code;
+    if (c === 'PGRST202' || c === 'PGRST205' || c === '42P01' || c === '42883') return 'not_ready';
+    if (!res.ok) return 'error';
+    return 'ok';
+  }
+  function acBuildLic(d, method, name) {
+    var st = Number(d && d.server_time) || acNowSec();
+    var days = Number(d && d.valid_days) || 180;
+    var prev = acLoad();
+    var last = Math.max(acNowSec(), st, (prev && prev.last_seen_at) || 0);
+    return {
+      v: 1, granted_at: st, expires_at: st + days * 86400,
+      passcode_version: Number(d && d.passcode_version) || 1,
+      method: method, last_seen_at: last, device: acDevice(),
+      worker_name: name || (prev && prev.worker_name) || ''
+    };
+  }
+  function acNow(lic) { return Math.max(acNowSec(), (lic && lic.last_seen_at) || 0); }
+  function acEl(id) { return document.getElementById(id); }
+  function acBlocked() {
+    var g = acEl('fcGate'), l = acEl('fcLock');
+    return !!((g && !g.hidden) || (l && !l.hidden));
+  }
+  function acHideScreens() {
+    var ids = ['fcGate', 'fcLock'];
+    for (var i = 0; i < ids.length; i++) { var e = acEl(ids[i]); if (e) { e.hidden = true; e.setAttribute('aria-hidden', 'true'); } }
+    document.documentElement.classList.remove('ac-lock');
+    var app = acEl('app'); if (app) app.hidden = false;
+  }
+  function acShowScreen(id) {
+    var ids = ['fcGate', 'fcLock'];
+    for (var i = 0; i < ids.length; i++) { var e = acEl(ids[i]); if (e) { var on = (ids[i] === id); e.hidden = !on; e.setAttribute('aria-hidden', on ? 'false' : 'true'); } }
+    document.documentElement.classList.add('ac-lock');
+    var app = acEl('app'); if (app) app.hidden = true;
+    var t = acEl('toast'); if (t) t.classList.remove('show');
+  }
+  function acSetMsg(id, text, info) {
+    var m = acEl(id); if (!m) return;
+    m.textContent = text || '';
+    if (info === true) m.classList.add('info'); else m.classList.remove('info');
+  }
+  function acShake(id) { var row = acEl(id); if (!row) return; row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake'); }
+
+  function acBuildNameField() {
+    var row = acEl('fcGateNameRow'); if (!row) return;
+    if (row.getAttribute('data-built') === '1') return;
+    var list = (window.FORKCARE_STAFF_LIST && window.FORKCARE_STAFF_LIST.length) ? window.FORKCARE_STAFF_LIST : STAFF_LIST;
+    var html = '';
+    if (list && list.length) {
+      html += '<select class="authin" id="fcGateNameSel" aria-label="담당자 이름 선택"><option value="">담당자 이름 선택</option>';
+      for (var i = 0; i < list.length; i++) html += '<option value="' + esc(list[i]) + '">' + esc(list[i]) + '</option>';
+      html += '<option value="__custom__">직접 입력</option></select>';
+      html += '<input class="authin" id="fcGateNameCustom" type="text" maxlength="20" autocomplete="off" placeholder="담당자 이름 (직접 입력)" aria-label="담당자 이름" hidden>';
+    } else {
+      html += '<input class="authin" id="fcGateName" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="담당자 이름 (예: 홍길동)" aria-label="담당자 이름">';
+    }
+    row.innerHTML = html;
+    row.setAttribute('data-built', '1');
+    var sel = acEl('fcGateNameSel'), cus = acEl('fcGateNameCustom'), inp = acEl('fcGateName');
+    function clearMsg() { var mm = acEl('fcGateMsg'); if (mm && mm.textContent) acSetMsg('fcGateMsg', ''); }
+    if (sel && cus) sel.addEventListener('change', function () {
+      clearMsg();
+      var custom = sel.value === '__custom__';
+      cus.hidden = !custom;
+      if (custom) cus.focus();
+    });
+    function onEnter(e) { if (e.key === 'Enter') { e.preventDefault(); acGateSubmit(); } }
+    if (inp) { inp.addEventListener('input', clearMsg); inp.addEventListener('keydown', onEnter); }
+    if (cus) { cus.addEventListener('input', clearMsg); cus.addEventListener('keydown', onEnter); }
+  }
+  function acGateName() {
+    var sel = acEl('fcGateNameSel');
+    if (sel) {
+      if (sel.value === '__custom__') return String((acEl('fcGateNameCustom') || {}).value || '').trim();
+      return String(sel.value || '').trim();
+    }
+    var inp = acEl('fcGateName');
+    return String((inp && inp.value) || '').trim();
+  }
+  function acResetNameField(name) {
+    var inp = acEl('fcGateName'); if (inp) inp.value = name || '';
+    var sel = acEl('fcGateNameSel');
+    var cus = acEl('fcGateNameCustom');
+    if (cus) { cus.value = ''; cus.hidden = true; }
+    if (sel) {
+      sel.value = '';
+      if (name) {
+        var opt = null;
+        for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === name) opt = sel.options[i];
+        if (opt) sel.value = name;
+        else { sel.value = '__custom__'; if (cus) { cus.hidden = false; cus.value = name; } }
+      }
+    }
+  }
+  function acGatePending(on) {
+    var w = acEl('fcGateWait'); if (w) w.hidden = !on;
+    var body = acEl('fcGateBody'); if (body) body.hidden = !!on;
+    if (on) {
+      var wt = acEl('fcGateWaitTxt');
+      if (wt) wt.textContent = '관리자가 서버 설정(SQL)을 완료하면 인증할 수 있습니다 · ' + nowTimeKST();
+      acSetMsg('fcGateMsg', '');
+    }
+  }
+  function acShowGate(expired) {
+    acShowScreen('fcGate');
+    acBuildNameField();
+    var prev = acLoad();
+    var pin = acEl('fcGatePass'); if (pin) pin.value = '';
+    acResetNameField((prev && prev.worker_name) ? prev.worker_name : acSavedWorker());
+    acGatePending(false);
+    var b = acEl('fcGateGo'); if (b) { b.disabled = false; b.textContent = '인증'; }
+    var ttl = acEl('fcGateTitle'); if (ttl) ttl.textContent = expired ? '사용 기한이 만료되었습니다' : '사용 권한 인증';
+    var txt = acEl('fcGateText');
+    if (txt) txt.innerHTML = expired
+      ? '180일 사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력하면 180일 연장됩니다</b>'
+      : '공용 비밀번호와 담당자 이름을 입력해 주세요<br><b>인증 후 180일간 오프라인 사용 가능</b>';
+    acSetMsg('fcGateMsg', '');
+    acProbeConfig();
+  }
+  function acProbeConfig() {
+    acRpc('app_access_check', { p_app_id: AC_APP }, 6000).then(function (res) {
+      var st = acRpcState(res);
+      if (st === 'not_ready') { acGatePending(true); return; }
+      if (st !== 'ok') return;                    /* 네트워크 오류면 입력 폼을 그대로 둔다 */
+      if (!res.data) { acGatePending(true); return; }   /* forkcare 설정 행 없음 → 설정 대기 */
+      acGatePending(false);                        /* 행이 생겼으면 입력 폼으로 전환 */
+      if (res.data.lock_all === true) {
+        var lic = acLoad();
+        if (!lic || lic.method !== 'admin') acShowLock(res.data);
+      }
+    });
+  }
+  function acGateSubmit() {
+    if (acBusy) return;
+    var pin = acEl('fcGatePass');
+    var pass = String((pin && pin.value) || '').trim();
+    if (!pass) { acSetMsg('fcGateMsg', '공용 비밀번호를 입력해 주세요.'); if (pin) pin.focus(); return; }
+    var name = acGateName();
+    if (!name) { acSetMsg('fcGateMsg', '담당자 이름을 입력해 주세요.'); var nf = acEl('fcGateName') || acEl('fcGateNameSel'); if (nf) nf.focus(); return; }
+    if (name.length > 20) { acSetMsg('fcGateMsg', '담당자 이름은 20자 이내로 입력해 주세요.'); return; }
+    acBusy = true;
+    var b = acEl('fcGateGo'); if (b) { b.disabled = true; b.textContent = '확인 중'; }
+    acSetMsg('fcGateMsg', '', true);
+    acRpc('app_access_verify', { p_app_id: AC_APP, p_kind: 'passcode', p_code: pass, p_device: acDevice() }, 10000).then(function (res) {
+      acBusy = false; if (b) { b.disabled = false; b.textContent = '인증'; }
+      var st = acRpcState(res);
+      if (st === 'network') { acSetMsg('fcGateMsg', '네트워크 연결을 확인해 주세요. 첫 인증은 인터넷 연결이 필요합니다.'); return; }
+      if (st === 'not_ready') { acGatePending(true); return; }
+      if (st !== 'ok') { acSetMsg('fcGateMsg', '서버 응답 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+      var d = res.data || {};
+      if (d.ok === true) {
+        acCacheCfg(d);
+        acSave(acBuildLic(d, 'passcode', name));
+        if (pin) pin.value = '';
+        if (d.lock_all === true) { acShowLock(d); return; }
+        acGranted();
+        return;
+      }
+      if (d.error === 'too_many_attempts') acSetMsg('fcGateMsg', '시도 횟수를 초과했습니다. 15분 후 다시 시도해 주세요.');
+      else if (d.error === 'app_not_found' || d.error === 'bad_kind') acGatePending(true);
+      else { acSetMsg('fcGateMsg', '공용 비밀번호가 맞지 않습니다. 다시 확인해 주세요.'); acShake('fcGateBody'); if (pin) { pin.value = ''; pin.focus(); } }
+    });
+  }
+  function acGranted() {
+    acHideScreens();
+    applyWorkerName();
+    startApp();
+  }
+  function acShowLock(d) {
+    acShowScreen('fcLock');
+    var nm = (d && typeof d.notice_msg === 'string' && d.notice_msg) ? d.notice_msg : '일시적으로 사용이 중지되었습니다';
+    var t = acEl('fcLockTitle'); if (t) t.textContent = nm;
+    var inp = acEl('fcLockCode'); if (inp) inp.value = '';
+    acSetMsg('fcLockMsg', '');
+    var b = acEl('fcLockGo'); if (b) { b.disabled = false; b.textContent = '해제'; }
+    var rb = acEl('fcLockRetry'); if (rb) { rb.disabled = false; rb.textContent = '다시 확인'; }
+  }
+  function acLockSubmit() {
+    if (acBusy) return;
+    var inp = acEl('fcLockCode');
+    var code = String((inp && inp.value) || '').trim();
+    if (!code) { acSetMsg('fcLockMsg', '관리자 비밀번호를 입력해 주세요.'); return; }
+    acBusy = true;
+    var b = acEl('fcLockGo'); if (b) { b.disabled = true; b.textContent = '확인 중'; }
+    acSetMsg('fcLockMsg', '', true);
+    acRpc('app_access_verify', { p_app_id: AC_APP, p_kind: 'admin', p_code: code, p_device: acDevice() }, 10000).then(function (res) {
+      acBusy = false; if (b) { b.disabled = false; b.textContent = '해제'; }
+      var st = acRpcState(res);
+      if (st === 'network') { acSetMsg('fcLockMsg', '관리자 인증은 인터넷 연결이 필요합니다.'); return; }
+      if (st === 'not_ready') { acSetMsg('fcLockMsg', '원격 인증 설정 대기 중'); return; }
+      if (st !== 'ok') { acSetMsg('fcLockMsg', '서버 응답 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+      var d = res.data || {};
+      if (d.ok === true) {
+        acCacheCfg(d);
+        acSave(acBuildLic(d, 'admin', ''));
+        if (inp) inp.value = '';
+        if (d.lock_all === true) { acShowLock(d); return; }
+        acGranted();
+        return;
+      }
+      if (d.error === 'too_many_attempts') acSetMsg('fcLockMsg', '시도 횟수를 초과했습니다. 15분 후 다시 시도해 주세요.');
+      else if (d.error === 'app_not_found' || d.error === 'bad_kind') acSetMsg('fcLockMsg', '원격 인증 설정 대기 중');
+      else { acSetMsg('fcLockMsg', '관리자 비밀번호가 맞지 않습니다. 다시 확인해 주세요.'); acShake('fcLockPinRow'); if (inp) { inp.value = ''; inp.focus(); } }
+    });
+  }
+  function acLockRetry() {
+    var rb = acEl('fcLockRetry'); if (rb) { rb.disabled = true; rb.textContent = '확인 중'; }
+    acSetMsg('fcLockMsg', '', true);
+    acRpc('app_access_check', { p_app_id: AC_APP }, 6000).then(function (res) {
+      if (rb) { rb.disabled = false; rb.textContent = '다시 확인'; }
+      var st = acRpcState(res);
+      if (st === 'network') { acSetMsg('fcLockMsg', '네트워크 연결을 확인해 주세요.'); return; }
+      if (st === 'not_ready') { acSetMsg('fcLockMsg', '원격 인증 설정 대기 중'); return; }
+      if (st !== 'ok') { acSetMsg('fcLockMsg', '서버 응답 오류입니다. 잠시 후 다시 시도해 주세요.'); return; }
+      var d = res.data || {};
+      acCacheCfg(d);
+      if (d.lock_all === true) {
+        var t = acEl('fcLockTitle'); if (t && d.notice_msg) t.textContent = d.notice_msg;
+        acSetMsg('fcLockMsg', '아직 잠금 상태입니다.', true); return;
+      }
+      var lic = acLoad();
+      if (!lic) { acShowGate(false); return; }
+      var now = acNow(lic);
+      if (now >= lic.expires_at) { acShowGate(true); return; }
+      if (typeof d.passcode_version === 'number' && d.passcode_version > (lic.passcode_version || 0) && lic.method !== 'admin') { acClear(); acShowGate(false); return; }
+      lic.last_seen_at = Math.max(lic.last_seen_at || 0, now, Number(d.server_time) || 0);
+      acSave(lic);
+      acGranted();
+    });
+  }
+  function acBgCheck(lic) {
+    if (!lic || acBgBusy || acBlocked()) return;
+    if (navigator.onLine === false) return;
+    acBgBusy = true;
+    acRpc('app_access_check', { p_app_id: AC_APP }, 4000).then(function (res) {
+      acBgBusy = false;
+      if (acRpcState(res) !== 'ok' || acBlocked()) return;
+      var cur = acLoad(); if (!cur) return;
+      var d = res.data || {};
+      cur.last_seen_at = Math.max(cur.last_seen_at || 0, acNowSec(), Number(d.server_time) || 0);
+      acCacheCfg(d);
+      acSave(cur);
+      if (d.lock_all === true && cur.method !== 'admin') { acShowLock(d); return; }
+      if (typeof d.passcode_version === 'number' && d.passcode_version > (cur.passcode_version || 0) && cur.method !== 'admin') {
+        acClear(); acShowGate(false); return;
+      }
+    });
+  }
+  function acResume() {
+    if (document.hidden) return;
+    var lic = acLoad();
+    if (!lic) { if (!acBlocked()) acShowGate(false); return; }
+    var now = acNow(lic);
+    if (now >= lic.expires_at) { var g = acEl('fcGate'); if (!(g && !g.hidden)) acShowGate(true); return; }
+    if (acBlocked()) return;
+    if (lic.last_seen_at !== now) { lic.last_seen_at = now; acSave(lic); }
+    acBgCheck(lic);
+  }
+  function acBindUi() {
+    var p = acEl('fcGatePass'), g = acEl('fcGateGo'), r = acEl('fcGateRetry');
+    if (p) {
+      p.addEventListener('input', function () { if (acEl('fcGateMsg').textContent) acSetMsg('fcGateMsg', ''); });
+      p.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); acGateSubmit(); } });
+    }
+    if (g) g.addEventListener('click', function (e) { e.preventDefault(); acGateSubmit(); });
+    if (r) r.addEventListener('click', function (e) { e.preventDefault(); acProbeConfig(); });
+    var l1 = acEl('fcLockCode'), lgo = acEl('fcLockGo'), lr = acEl('fcLockRetry');
+    if (l1) {
+      l1.addEventListener('input', function () { if (acEl('fcLockMsg').textContent) acSetMsg('fcLockMsg', ''); });
+      l1.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); acLockSubmit(); } });
+    }
+    if (lgo) lgo.addEventListener('click', function (e) { e.preventDefault(); acLockSubmit(); });
+    if (lr) lr.addEventListener('click', function (e) { e.preventDefault(); acLockRetry(); });
+  }
+  function applyWorkerName() {
+    var lic = acLoad();
+    var nm = (lic && lic.worker_name) ? String(lic.worker_name).trim() : acSavedWorker();
+    if (nm) STAFF = nm;
+  }
+
+  function startApp() {
+    if (appBooted) return; appBooted = true;
     state = loadState();
-    loadCloudCfg(); loadCloudPending(); loadCloudCatalog();
+    applyWorkerName();
     if (cloudOn()) { cloudState.status = 'connecting'; cloudState.conn = 'syncing'; }
     window.addEventListener('online', function () {
       if (!cloudOn()) return;
@@ -2892,12 +3250,42 @@
     }
   }
 
+  function init() {
+    loadCloudCfg(); loadCloudPending(); loadCloudCatalog();
+    acBindUi();
+    document.addEventListener('visibilitychange', acResume);
+    setInterval(function () {
+      var l = acLoad();
+      if (l && !acBlocked()) acBgCheck(l);
+    }, 60000);
+    /* v1.5: 인증 전에는 앱 화면을 그리지 않는다 (게이트 → 180일 토큰 → 앱) */
+    var lic = acLoad();
+    if (lic) {
+      var now = acNow(lic);
+      if (now >= lic.expires_at) { acShowGate(true); return; }
+      acHideScreens();
+      startApp();
+      acBgCheck(lic);
+    } else {
+      acShowGate(false);
+    }
+  }
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
     version: '1.5.0',
+    getAccess: function () {
+      var lic = acLoad();
+      return {
+        gated: acBlocked(), hasLic: !!lic, worker: STAFF,
+        workerName: lic ? lic.worker_name : '', expires_at: lic ? lic.expires_at : null,
+        method: lic ? lic.method : null, passcode_version: lic ? lic.passcode_version : null,
+        device: acDevice(), staffList: STAFF_LIST.slice()
+      };
+    },
     getState: function () { return state; },
     getPhotoCache: function () { return photoCache; },
     getCloud: function () {

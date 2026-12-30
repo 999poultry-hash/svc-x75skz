@@ -2374,6 +2374,281 @@
     };
   }
 
+  /* ─────────────── v1.5 원격 접근 제어 (공용 비밀번호 · 180일 토큰 · 긴급 잠금) ───────────────
+   *  - 처음 1회 공용 비밀번호 입력 → app_access_verify('forkcare','passcode') → localStorage['forkcare.tv.access.v1']
+   *  - 한 번 인증하면 180일간 유지 (오프라인에서도 바로 켜짐) · 비밀번호·해시는 기기에 저장하지 않음
+   *  - 서버에 forkcare 설정 행이 없으면 '원격 인증 설정 대기 중' + 다시 확인 버튼
+   *  - 백그라운드 app_access_check 로 lock_all(긴급 잠금) · passcode_version(비번 변경) 반영 */
+  var TV_AC_APP = 'forkcare';
+  var TV_AC_KEY = 'forkcare.tv.access.v1';
+  var TV_AC_DEV_KEY = 'forkcare.device.v1';
+  var TV_AC_CFG_KEY = 'forkcare.tv.access.cfg.v1';
+  var tvAcBusy = false, tvAcBgBusy = false, tvStarted = false;
+
+  function tvAcBase() { return String((cfg && cfg.url) || SB_DEFAULT.url).replace(/\/+$/, ''); }
+  function tvAcKey() { return (cfg && cfg.key) || SB_DEFAULT.key; }
+  function tvAcNowSec() { return Math.floor(Date.now() / 1000); }
+  function tvAcDevice() {
+    try {
+      var d = localStorage.getItem(TV_AC_DEV_KEY);
+      if (!d) {
+        var r = '';
+        try { if (window.crypto && crypto.randomUUID) r = String(crypto.randomUUID()).replace(/-/g, '').slice(0, 8); } catch (e) {}
+        if (!r) r = Math.random().toString(16).slice(2, 10);
+        d = 'd-' + r;
+        localStorage.setItem(TV_AC_DEV_KEY, d);
+      }
+      return d;
+    } catch (e) { return 'd-unknown'; }
+  }
+  function tvAcLoad() {
+    try {
+      var o = JSON.parse(localStorage.getItem(TV_AC_KEY) || 'null');
+      if (o && o.v === 1 && typeof o.expires_at === 'number') return o;
+    } catch (e) {}
+    return null;
+  }
+  function tvAcSave(l) { try { localStorage.setItem(TV_AC_KEY, JSON.stringify(l)); } catch (e) {} }
+  function tvAcClear() { try { localStorage.removeItem(TV_AC_KEY); } catch (e) {} }
+  function tvAcCacheCfg(d) {
+    if (!d) return;
+    try {
+      var cur = JSON.parse(localStorage.getItem(TV_AC_CFG_KEY) || '{}') || {};
+      if (typeof d.notice_msg === 'string') cur.notice_msg = d.notice_msg;
+      else if (d.notice_msg === null) cur.notice_msg = '';
+      localStorage.setItem(TV_AC_CFG_KEY, JSON.stringify(cur));
+    } catch (e) {}
+  }
+  function tvAcRpc(name, body, timeoutMs) {
+    var h = { apikey: tvAcKey(), 'Content-Type': 'application/json' };
+    if (/^eyJ/.test(tvAcKey())) h.Authorization = 'Bearer ' + tvAcKey();
+    var ctl = null, timer = null;
+    try { if (window.AbortController) ctl = new AbortController(); } catch (e) {}
+    var opts = { method: 'POST', headers: h, body: JSON.stringify(body || {}) };
+    if (ctl) opts.signal = ctl.signal;
+    if (timeoutMs) timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, timeoutMs);
+    return fetch(tvAcBase() + '/rest/v1/rpc/' + name, opts).then(function (r) {
+      if (timer) clearTimeout(timer);
+      return r.text().then(function (txt) {
+        var data = null; try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
+        return { status: r.status, ok: r.ok, data: data, net: false };
+      });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      return { status: 0, ok: false, net: true, error: String((err && err.message) || err) };
+    });
+  }
+  function tvAcRpcState(res) {
+    if (res.net) return 'network';
+    if (res.status === 404) return 'not_ready';
+    var c = res.data && res.data.code;
+    if (c === 'PGRST202' || c === 'PGRST205' || c === '42P01' || c === '42883') return 'not_ready';
+    if (!res.ok) return 'error';
+    return 'ok';
+  }
+  function tvAcBuildLic(d, method) {
+    var st = Number(d && d.server_time) || tvAcNowSec();
+    var days = Number(d && d.valid_days) || 180;
+    var prev = tvAcLoad();
+    var last = Math.max(tvAcNowSec(), st, (prev && prev.last_seen_at) || 0);
+    return {
+      v: 1, granted_at: st, expires_at: st + days * 86400,
+      passcode_version: Number(d && d.passcode_version) || 1,
+      method: method, last_seen_at: last, device: tvAcDevice()
+    };
+  }
+  function tvAcNow(lic) { return Math.max(tvAcNowSec(), (lic && lic.last_seen_at) || 0); }
+  function tvAcBlocked() {
+    var g = $('tvGate'), l = $('tvLock');
+    return !!((g && !g.hidden) || (l && !l.hidden));
+  }
+  function tvAcHideAuth() {
+    var ids = ['tvGate', 'tvLock'];
+    for (var i = 0; i < ids.length; i++) { var e = $(ids[i]); if (e) { e.hidden = true; e.setAttribute('aria-hidden', 'true'); } }
+    var st = $('stage'); if (st) st.style.visibility = '';
+  }
+  function tvAcShowScreen(id) {
+    var ids = ['tvGate', 'tvLock'];
+    for (var i = 0; i < ids.length; i++) { var e = $(ids[i]); if (e) { var on = (ids[i] === id); e.hidden = !on; e.setAttribute('aria-hidden', on ? 'false' : 'true'); } }
+    var st = $('stage'); if (st) st.style.visibility = 'hidden';
+  }
+  function tvAcSetMsg(id, text, info) {
+    var m = $(id); if (!m) return;
+    m.textContent = text || '';
+    if (info === true) m.classList.add('info'); else m.classList.remove('info');
+  }
+  function tvAcShake(id) { var row = $(id); if (!row) return; row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake'); }
+  function tvAcPending(on) {
+    var w = $('tvGateWait'); if (w) w.hidden = !on;
+    var body = $('tvGateBody'); if (body) body.hidden = !!on;
+    if (on) {
+      var wt = $('tvGateWaitTxt');
+      if (wt) wt.textContent = '관리자가 서버 설정(SQL)을 완료하면 인증할 수 있습니다 · ' + new Date().toLocaleTimeString('ko-KR', { hour12: false });
+      tvAcSetMsg('tvGateMsg', '');
+    }
+  }
+  function tvShowGate(expired) {
+    tvAcShowScreen('tvGate');
+    var pin = $('tvGatePass'); if (pin) pin.value = '';
+    tvAcPending(false);
+    var b = $('tvGateGo'); if (b) { b.disabled = false; b.textContent = '인증'; }
+    var ttl = $('tvGateTitle'); if (ttl) ttl.textContent = expired ? '사용 기한이 만료되었습니다' : '포크케어 관제판';
+    var txt = $('tvGateText');
+    if (txt) txt.innerHTML = expired
+      ? '180일 사용 기한이 지났습니다<br><b>공용 비밀번호를 다시 입력하면 180일 연장됩니다</b>'
+      : '공용 비밀번호를 입력해 주세요<br><b>한 번 인증하면 180일간 유지되어, 계속 켜 둔 TV는 다시 묻지 않습니다</b>';
+    tvAcSetMsg('tvGateMsg', '');
+    tvAcProbe();
+  }
+  function tvAcProbe() {
+    tvAcRpc('app_access_check', { p_app_id: TV_AC_APP }, 6000).then(function (res) {
+      var st = tvAcRpcState(res);
+      if (st === 'not_ready') { tvAcPending(true); return; }
+      if (st !== 'ok') return;
+      if (!res.data) { tvAcPending(true); return; }
+      tvAcPending(false);
+      if (res.data.lock_all === true) {
+        var lic = tvAcLoad();
+        if (!lic || lic.method !== 'admin') tvShowLock(res.data);
+      }
+    });
+  }
+  function tvGateSubmit() {
+    if (tvAcBusy) return;
+    var pin = $('tvGatePass');
+    var pass = String((pin && pin.value) || '').trim();
+    if (!pass) { tvAcSetMsg('tvGateMsg', '공용 비밀번호를 입력해 주세요.'); if (pin) pin.focus(); return; }
+    tvAcBusy = true;
+    var b = $('tvGateGo'); if (b) { b.disabled = true; b.textContent = '확인 중'; }
+    tvAcSetMsg('tvGateMsg', '', true);
+    tvAcRpc('app_access_verify', { p_app_id: TV_AC_APP, p_kind: 'passcode', p_code: pass, p_device: tvAcDevice() }, 10000).then(function (res) {
+      tvAcBusy = false; if (b) { b.disabled = false; b.textContent = '인증'; }
+      var st = tvAcRpcState(res);
+      if (st === 'network') { tvAcSetMsg('tvGateMsg', '네트워크 연결을 확인해 주세요. 첫 인증은 인터넷 연결이 필요합니다.'); return; }
+      if (st === 'not_ready') { tvAcPending(true); return; }
+      if (st !== 'ok') { tvAcSetMsg('tvGateMsg', '서버 응답 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+      var d = res.data || {};
+      if (d.ok === true) {
+        tvAcCacheCfg(d);
+        tvAcSave(tvAcBuildLic(d, 'passcode'));
+        if (pin) pin.value = '';
+        if (d.lock_all === true) { tvShowLock(d); return; }
+        tvGranted();
+        return;
+      }
+      if (d.error === 'too_many_attempts') tvAcSetMsg('tvGateMsg', '시도 횟수를 초과했습니다. 15분 후 다시 시도해 주세요.');
+      else if (d.error === 'app_not_found' || d.error === 'bad_kind') tvAcPending(true);
+      else { tvAcSetMsg('tvGateMsg', '공용 비밀번호가 맞지 않습니다. 다시 확인해 주세요.'); tvAcShake('tvGateRow'); if (pin) { pin.value = ''; pin.focus(); } }
+    });
+  }
+  function tvGranted() { tvAcHideAuth(); tvStart(); }
+  function tvShowLock(d) {
+    tvAcShowScreen('tvLock');
+    var nm = (d && typeof d.notice_msg === 'string' && d.notice_msg) ? d.notice_msg : '일시적으로 사용이 중지되었습니다';
+    var t = $('tvLockTitle'); if (t) t.textContent = nm;
+    var inp = $('tvLockCode'); if (inp) inp.value = '';
+    tvAcSetMsg('tvLockMsg', '');
+    var b = $('tvLockGo'); if (b) { b.disabled = false; b.textContent = '해제'; }
+    var rb = $('tvLockRetry'); if (rb) { rb.disabled = false; rb.textContent = '다시 확인'; }
+  }
+  function tvLockSubmit() {
+    if (tvAcBusy) return;
+    var inp = $('tvLockCode');
+    var code = String((inp && inp.value) || '').trim();
+    if (!code) { tvAcSetMsg('tvLockMsg', '관리자 비밀번호를 입력해 주세요.'); return; }
+    tvAcBusy = true;
+    var b = $('tvLockGo'); if (b) { b.disabled = true; b.textContent = '확인 중'; }
+    tvAcSetMsg('tvLockMsg', '', true);
+    tvAcRpc('app_access_verify', { p_app_id: TV_AC_APP, p_kind: 'admin', p_code: code, p_device: tvAcDevice() }, 10000).then(function (res) {
+      tvAcBusy = false; if (b) { b.disabled = false; b.textContent = '해제'; }
+      var st = tvAcRpcState(res);
+      if (st === 'network') { tvAcSetMsg('tvLockMsg', '관리자 인증은 인터넷 연결이 필요합니다.'); return; }
+      if (st === 'not_ready') { tvAcSetMsg('tvLockMsg', '원격 인증 설정 대기 중'); return; }
+      if (st !== 'ok') { tvAcSetMsg('tvLockMsg', '서버 응답 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+      var d = res.data || {};
+      if (d.ok === true) {
+        tvAcCacheCfg(d);
+        tvAcSave(tvAcBuildLic(d, 'admin'));
+        if (inp) inp.value = '';
+        if (d.lock_all === true) { tvShowLock(d); return; }
+        tvGranted();
+        return;
+      }
+      if (d.error === 'too_many_attempts') tvAcSetMsg('tvLockMsg', '시도 횟수를 초과했습니다. 15분 후 다시 시도해 주세요.');
+      else if (d.error === 'app_not_found' || d.error === 'bad_kind') tvAcSetMsg('tvLockMsg', '원격 인증 설정 대기 중');
+      else { tvAcSetMsg('tvLockMsg', '관리자 비밀번호가 맞지 않습니다. 다시 확인해 주세요.'); tvAcShake('tvLockCode'); if (inp) { inp.value = ''; inp.focus(); } }
+    });
+  }
+  function tvLockRetry() {
+    var rb = $('tvLockRetry'); if (rb) { rb.disabled = true; rb.textContent = '확인 중'; }
+    tvAcSetMsg('tvLockMsg', '', true);
+    tvAcRpc('app_access_check', { p_app_id: TV_AC_APP }, 6000).then(function (res) {
+      if (rb) { rb.disabled = false; rb.textContent = '다시 확인'; }
+      var st = tvAcRpcState(res);
+      if (st === 'network') { tvAcSetMsg('tvLockMsg', '네트워크 연결을 확인해 주세요.'); return; }
+      if (st === 'not_ready') { tvAcSetMsg('tvLockMsg', '원격 인증 설정 대기 중'); return; }
+      if (st !== 'ok') { tvAcSetMsg('tvLockMsg', '서버 응답 오류입니다. 잠시 후 다시 시도해 주세요.'); return; }
+      var d = res.data || {};
+      tvAcCacheCfg(d);
+      if (d.lock_all === true) {
+        var t = $('tvLockTitle'); if (t && d.notice_msg) t.textContent = d.notice_msg;
+        tvAcSetMsg('tvLockMsg', '아직 잠금 상태입니다.', true); return;
+      }
+      var lic = tvAcLoad();
+      if (!lic) { tvShowGate(false); return; }
+      var now = tvAcNow(lic);
+      if (now >= lic.expires_at) { tvShowGate(true); return; }
+      if (typeof d.passcode_version === 'number' && d.passcode_version > (lic.passcode_version || 0) && lic.method !== 'admin') { tvAcClear(); tvShowGate(false); return; }
+      lic.last_seen_at = Math.max(lic.last_seen_at || 0, now, Number(d.server_time) || 0);
+      tvAcSave(lic);
+      tvGranted();
+    });
+  }
+  function tvAcBgCheck(lic) {
+    if (!lic || tvAcBgBusy || tvAcBlocked()) return;
+    if (navigator.onLine === false) return;
+    tvAcBgBusy = true;
+    tvAcRpc('app_access_check', { p_app_id: TV_AC_APP }, 4000).then(function (res) {
+      tvAcBgBusy = false;
+      if (tvAcRpcState(res) !== 'ok' || tvAcBlocked()) return;
+      var cur = tvAcLoad(); if (!cur) return;
+      var d = res.data || {};
+      cur.last_seen_at = Math.max(cur.last_seen_at || 0, tvAcNowSec(), Number(d.server_time) || 0);
+      tvAcCacheCfg(d);
+      tvAcSave(cur);
+      if (d.lock_all === true && cur.method !== 'admin') { tvShowLock(d); return; }
+      if (typeof d.passcode_version === 'number' && d.passcode_version > (cur.passcode_version || 0) && cur.method !== 'admin') {
+        tvAcClear(); tvShowGate(false); return;
+      }
+    });
+  }
+  function tvAcResume() {
+    if (document.hidden) return;
+    var lic = tvAcLoad();
+    if (!lic) { if (!tvAcBlocked()) tvShowGate(false); return; }
+    var now = tvAcNow(lic);
+    if (now >= lic.expires_at) { var g = $('tvGate'); if (!(g && !g.hidden)) tvShowGate(true); return; }
+    if (tvAcBlocked()) return;
+    if (lic.last_seen_at !== now) { lic.last_seen_at = now; tvAcSave(lic); }
+    tvAcBgCheck(lic);
+  }
+  function tvAcBind() {
+    var p = $('tvGatePass'), g = $('tvGateGo'), r = $('tvGateRetry');
+    if (p) {
+      p.addEventListener('input', function () { if ($('tvGateMsg').textContent) tvAcSetMsg('tvGateMsg', ''); });
+      p.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); tvGateSubmit(); } });
+    }
+    if (g) g.addEventListener('click', function (e) { e.preventDefault(); tvGateSubmit(); });
+    if (r) r.addEventListener('click', function (e) { e.preventDefault(); tvAcProbe(); });
+    var l1 = $('tvLockCode'), lgo = $('tvLockGo'), lr = $('tvLockRetry');
+    if (l1) {
+      l1.addEventListener('input', function () { if ($('tvLockMsg').textContent) tvAcSetMsg('tvLockMsg', ''); });
+      l1.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); tvLockSubmit(); } });
+    }
+    if (lgo) lgo.addEventListener('click', function (e) { e.preventDefault(); tvLockSubmit(); });
+    if (lr) lr.addEventListener('click', function (e) { e.preventDefault(); tvLockRetry(); });
+  }
+
   function init() {
     cacheEls();
     document.body.classList.toggle('admin-mode', ADMIN_MODE);
@@ -2390,9 +2665,53 @@
     if (el.mapTitle) el.mapTitle.textContent = MAP_VIEWS[ui.mapMode].label;
     document.querySelectorAll('#mapMode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === ui.mapMode); });
     document.querySelectorAll('#pwrFilter button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-pwr') === ui.powerFilter); });
-    activeEngine();
     fitStage();
     bindEvents();
+    tvAcBind();
+
+    // 테스트/디버그 훅 (읽기 전용 상태 확인용 — 게이트 화면에서도 읽을 수 있게 먼저 만든다)
+    window.__forkcareTV = {
+      version: '1.5',
+      getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
+      liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },
+      adminMode: ADMIN_MODE,
+      readOnly: true,
+      getState: function () { return state; },
+      compute: function () { return compute(); },
+      openDrawer: openDrawer,
+      completeVisit: completeVisit,
+      applyCsvText: applyCsvText,
+      resetDemo: resetDemo,
+      broadcastChannel: CH_NAME,
+      importFieldApp: importFieldApp,
+      setMapMode: applyMapMode,
+      setPowerFilter: setPowerFilter,
+      getUi: function () { return { mapMode: ui.mapMode, powerFilter: ui.powerFilter, viewBox: curVB.slice() }; },
+      mapViews: MAP_VIEWS,
+      access: function () {
+        var lic = tvAcLoad();
+        return { gated: tvAcBlocked(), hasLic: !!lic, expires_at: lic ? lic.expires_at : null, method: lic ? lic.method : null, passcode_version: lic ? lic.passcode_version : null, device: tvAcDevice() };
+      }
+    };
+
+    document.addEventListener('visibilitychange', tvAcResume);
+    setInterval(function () { var l = tvAcLoad(); if (l && !tvAcBlocked()) tvAcBgCheck(l); }, 60000);
+    /* v1.5: 인증 전에는 관제판 데이터를 불러오지 않는다 (게이트 → 180일 토큰 → 실시간 관제) */
+    var lic = tvAcLoad();
+    if (lic) {
+      var now = tvAcNow(lic);
+      if (now >= lic.expires_at) { tvShowGate(true); return; }
+      tvAcHideAuth();
+      tvStart();
+      tvAcBgCheck(lic);
+    } else {
+      tvShowGate(false);
+    }
+  }
+
+  function tvStart() {
+    if (tvStarted) return; tvStarted = true;
+    activeEngine();
     initChannel();
     renderAll();
     tick();
@@ -2414,27 +2733,6 @@
     sbRetryTimer = setInterval(function () {
       if (cfg.url && cfg.key && cfg.enabled && state.mode !== 'supabase' && !rtSyncBusy) connectSupabase(true);
     }, 8000);
-
-    // 테스트/디버그 훅 (읽기 전용 상태 확인용)
-    window.__forkcareTV = {
-      version: '1.4',
-      getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
-      liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },
-      adminMode: ADMIN_MODE,
-      readOnly: true,
-      getState: function () { return state; },
-      compute: function () { return compute(); },
-      openDrawer: openDrawer,
-      completeVisit: completeVisit,
-      applyCsvText: applyCsvText,
-      resetDemo: resetDemo,
-      broadcastChannel: CH_NAME,
-      importFieldApp: importFieldApp,
-      setMapMode: applyMapMode,
-      setPowerFilter: setPowerFilter,
-      getUi: function () { return { mapMode: ui.mapMode, powerFilter: ui.powerFilter, viewBox: curVB.slice() }; },
-      mapViews: MAP_VIEWS
-    };
   }
 
   function activeEngine() {
