@@ -18,8 +18,11 @@
     url: 'https://evlzuvxdkkpisrvealxa.supabase.co',
     key: 'sb_publishable_CFyWVVilAxrOkNhL6asCLw_2GH_YcyL'
   };
-  var CYCLE_DAYS = 30;                      // 정기 방문 주기(일)
+  var CYCLE_DAYS = 30;                      // 전체 기본 방문 주기(일) · v1.6: 업체별 개별 주기 지원
   var LOAD_CYCLE = 56;                      // 2달 주기 부하전압 점검(일)
+  /* v1.6 : 방문 주기 — 현장 앱과 같은 localStorage 키(같은 origin) · 실서버 sites.visit_cycle_days */
+  var LS_CYCLE_GLOBAL = 'forkcare.cycle.global.v1';
+  var LS_CYCLE_SITES = 'forkcare.cycle.sites.v1';
   var STAFF = '김기사';
   /* 사무실 TV 보기 전용(읽기 전용) — 설정/데이터는 ?admin=1 로 열었을 때만 노출 */
   var ADMIN_MODE = (function () {
@@ -505,8 +508,42 @@
   }
 
   /* ─────────────── 계산(파생) ─────────────── */
-  function clsOfDays(d) { return d <= 20 ? 'g' : d <= 29 ? 'b' : d <= 44 ? 'a' : 'r'; }
-  function unitDaysAgo(u, today) { return u.lastVisit ? Math.max(0, diffDays(u.lastVisit, today)) : CYCLE_DAYS; }
+  /* ── v1.6 : 방문 주기 (전체 기본 + 업체별 개별) ──
+   *  하드코딩 30일/45일 제거 · 히트맵 4단계도 주기 비율로 동적 계산
+   *  정상 ≤ round(c*0.67) · 예정 ≤ c · 주의 ≤ round(c*1.5) · 초과 > round(c*1.5) */
+  function globalCycle() {
+    try {
+      var n = parseInt(localStorage.getItem(LS_CYCLE_GLOBAL), 10);
+      if (n >= 1 && n <= 365) return n;
+    } catch (e) {}
+    return CYCLE_DAYS;
+  }
+  function siteCycleMap() {
+    try {
+      var o = JSON.parse(localStorage.getItem(LS_CYCLE_SITES) || '{}');
+      if (o && typeof o === 'object' && !Array.isArray(o)) return o;
+    } catch (e) {}
+    return {};
+  }
+  function siteCycle(s) {
+    var m = siteCycleMap();
+    var k = String((s && (s.id || s.name)) || '');
+    if (Object.prototype.hasOwnProperty.call(m, k)) {
+      var v = parseInt(m[k], 10);
+      if (v > 0) return v;
+      return globalCycle();   /* 0 = 기본값 따름(명시 선택) */
+    }
+    var sv = s && s.visit_cycle_days != null ? parseInt(s.visit_cycle_days, 10) : 0;
+    if (sv > 0) return sv;
+    return globalCycle();
+  }
+  function dueSoonWin(c) { c = Number(c) > 0 ? Number(c) : 30; return c <= 15 ? 3 : Math.min(7, Math.floor(c * 0.25)); }
+  function clsOfDays(d, c) {
+    c = Number(c) > 0 ? Number(c) : 30;
+    var g = Math.round(c * 0.67), w = Math.round(c * 1.5);
+    return d <= g ? 'g' : d <= c ? 'b' : d <= w ? 'a' : 'r';
+  }
+  function unitDaysAgo(u, today, c) { return u.lastVisit ? Math.max(0, diffDays(u.lastVisit, today)) : (Number(c) > 0 ? Number(c) : CYCLE_DAYS); }
   function inspStatus(inspectDate, today) {
     if (!inspectDate) return null;
     var due = diffDays(today, String(inspectDate).slice(0, 10));   // 양수 = 남은 일, 음수 = 초과
@@ -543,9 +580,10 @@
       var sv = visitsBySite[s.id] || [];
       sv.sort(function (a, b) { return parseISO(b.at) - parseISO(a.at); });
       var lastMs = sv.length ? parseISO(sv[0].at) : (s.lastVisitDate ? parseISO(s.lastVisitDate + 'T09:00') : NaN);
-      var daysAgo = isFinite(lastMs) ? Math.max(0, diffDays(kstDate(lastMs), today)) : CYCLE_DAYS;
-      var over = daysAgo - CYCLE_DAYS;
-      var cls = sv.length ? clsOfDays(daysAgo) : 'b';   // 방문 기록이 없는 신규 업체는 '예정'(파랑)으로
+      var cyc = siteCycle(s);                           /* v1.6 : 이 업체의 방문 주기 */
+      var daysAgo = isFinite(lastMs) ? Math.max(0, diffDays(kstDate(lastMs), today)) : cyc;
+      var over = daysAgo - cyc;
+      var cls = sv.length ? clsOfDays(daysAgo, cyc) : 'b';   // 방문 기록이 없는 신규 업체는 '예정'(파랑)으로
       var units = s.units || [];
       var evUs = [], engUs = [];
       for (j = 0; j < units.length; j++) (pwrOf(units[j]) === 'eng' ? engUs : evUs).push(units[j]);
@@ -559,7 +597,7 @@
           if (eu.loadV < 47) { evWarn++; batteryList.push({ site: s, unit: eu, loadV: eu.loadV }); }
           if (evMinLoad == null || eu.loadV < evMinLoad) evMinLoad = eu.loadV;
         }
-        var ed = unitDaysAgo(eu, today);
+        var ed = unitDaysAgo(eu, today, cyc);
         if (evDays == null || ed < evDays) evDays = ed;
         var due = eu.loadCheckedAt ? LOAD_CYCLE - diffDays(eu.loadCheckedAt, today) : 999;
         eu._due = due;
@@ -578,7 +616,7 @@
       var inspOverUnits = [], inspSoonUnits = [];
       for (j = 0; j < engN; j++) {
         var gu = engUs[j];
-        var gd = unitDaysAgo(gu, today);
+        var gd = unitDaysAgo(gu, today, cyc);
         if (engDays == null || gd < engDays) engDays = gd;
         if (gu.hourMeter != null && (engMaxHr == null || gu.hourMeter > engMaxHr)) engMaxHr = gu.hourMeter;
         var st = inspStatus(gu.inspectDate, today);
@@ -599,7 +637,7 @@
       var hasView = vUnits.length > 0;
       if (hasView) { viewSites++; viewUnits += vUnits.length; }
 
-      var planned = s.planToday === true || (s.planToday == null && (daysAgo === 0 || daysAgo >= CYCLE_DAYS - 1));
+      var planned = s.planToday === true || (s.planToday == null && (daysAgo === 0 || daysAgo >= cyc - 1));
       var doneToday = daysAgo === 0;
       if (planned) { todayPlanned++; if (doneToday) todayDone++; }
       if (daysAgo <= 7) weekDone++;
@@ -611,7 +649,7 @@
         agg.sites++;
         agg.units += vUnits.length;
         for (j = 0; j < vUnits.length; j++) {
-          if (unitDaysAgo(vUnits[j], today) <= CYCLE_DAYS) { agg.onTime++; viewOnTime++; }
+          if (unitDaysAgo(vUnits[j], today, cyc) <= cyc) { agg.onTime++; viewOnTime++; }
         }
       }
 
@@ -625,10 +663,11 @@
         pendingCount: pendingCount, overCheck: overCheck, weekCheck: weekCheck,
         priority: over >= 15 ? 'P1' : over >= 1 ? 'P2' : null,
         evN: evN, engN: engN,
-        evDays: evD, evCls: clsOfDays(evD), evOver: evD - CYCLE_DAYS, evWarn: evWarn, evMinLoad: evMinLoad,
-        engDays: engD, engCls: clsOfDays(engD), engOver: engD - CYCLE_DAYS,
+        evDays: evD, evCls: clsOfDays(evD, cyc), evOver: evD - cyc, evWarn: evWarn, evMinLoad: evMinLoad,
+        engDays: engD, engCls: clsOfDays(engD, cyc), engOver: engD - cyc,
         engMaxHr: engMaxHr, inspOver: engOver, inspSoon: engSoon, inspMinDue: engMinDue,
-        inspOverUnits: inspOverUnits, inspSoonUnits: inspSoonUnits
+        inspOverUnits: inspOverUnits, inspSoonUnits: inspSoonUnits,
+        cycle: cyc
       };
       if (f === 'ev' && evN > 0) { info.vDays = info.evDays; info.vCls = info.evCls; info.vOver = info.evOver; info.vUnitN = evN; info.vWarn = evWarn; info.vMinLoad = evMinLoad; }
       else if (f === 'eng' && engN > 0) { info.vDays = info.engDays; info.vCls = info.engCls; info.vOver = info.engOver; info.vUnitN = engN; info.vWarn = 0; info.vMinLoad = null; }
@@ -729,6 +768,20 @@
       month: { visits: monthVisits, water: monthWater, bottles: Math.round(monthWater / 5), avgGap: avgGap, checkRate: checkRate },
       allVisits: allVisits
     };
+  }
+
+  /* ─────────────── 렌더 : 주기 범례·부제 (v1.6 — 고정 30일 문구 제거) ─────────────── */
+  function renderCycleLegend() {
+    var c = globalCycle();
+    var g = Math.round(c * 0.67), w = Math.round(c * 1.5);
+    var box = document.querySelector('.legend');
+    if (box) box.innerHTML =
+      '<span><i class="lg g"></i>0–' + g + '일 정상</span>' +
+      '<span><i class="lg b"></i>' + (g + 1) + '–' + c + '일 예정</span>' +
+      '<span><i class="lg a"></i>' + (c + 1) + '–' + w + '일 주의</span>' +
+      '<span><i class="lg r"></i>' + (w + 1) + '일+ 초과</span>';
+    var sub = $('mapSub');
+    if (sub) sub.textContent = '마지막 방문 후 경과일 · 업체별 주기 기준(기본 ' + c + '일)';
   }
 
   /* ─────────────── 렌더 : 헤더/시계/모드 ─────────────── */
@@ -872,7 +925,8 @@
   function siteMetaText(info) {
     var o = info.vOver != null ? info.vOver : info.over;
     var head = (info.visits && info.visits.length) ? (o <= 0 ? 'D-' + Math.abs(o) : 'D+' + o) : '방문 전';
-    return head + ' · ' + info.vUnitN + '대';
+    var cyc = info.cycle || globalCycle();
+    return head + ' · ' + info.vUnitN + '대 · ' + cyc + '일 주기';
   }
 
   function pinsNation(D) {
@@ -890,7 +944,7 @@
       shown++;
       var engBadge = ui.powerFilter !== 'ev' && (info.inspOver > 0 || info.inspSoon > 0);
       if (hub) {
-        out.push('<g class="pin hub" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과 · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
+        out.push('<g class="pin hub" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과(주기 ' + (info.cycle || globalCycle()) + '일) · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
         if (c === 'r') out.push('<circle class="pulsering" r="16" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="1.6"/><circle r="20" fill="#EF4444" opacity=".12"/>');
         out.push('<circle r="13" fill="' + col + '" opacity=".14"/>');
         out.push('<circle r="9.4" fill="none" stroke="' + col + '" stroke-opacity=".42" stroke-width="1.1"/>');
@@ -898,7 +952,7 @@
         if (info.vWarn > 0) out.push('<circle cx="6" cy="-6" r="2.7" fill="#F59E0B" stroke="#0B1020" stroke-width=".9"/>');
         if (engBadge) out.push('<circle cx="-6.2" cy="-6.2" r="2.9" fill="' + (info.inspOver > 0 ? '#EF4444' : '#F59E0B') + '" stroke="#0B1020" stroke-width=".9"/>');
         out.push('</g>');
-        var meta = info.vDays + '일';
+        var meta = info.vDays + '일 · ' + (info.cycle || globalCycle()) + '일 주기';
         var w = pillW(hub.label, meta);
         var dy = (hub.dy || 0) / u;
         var px, py;
@@ -909,7 +963,7 @@
         px += (hub.dx || 0) / u;
         out.push(pinPill(px, py, w, hub.label, meta, c, s.id));
       } else {
-        out.push('<g class="pin dot" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과 · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
+        out.push('<g class="pin dot" data-site-id="' + esc(s.id) + '" transform="translate(' + r2(x) + ',' + r2(y) + ')" tabindex="0" role="button" aria-label="' + esc(s.name) + ' 상세 보기"><title>' + esc(s.name + ' · ' + info.vDays + '일 경과(주기 ' + (info.cycle || globalCycle()) + '일) · ' + info.vUnitN + '대' + (info.engN ? ' (전동 ' + info.evN + ' · 엔진 ' + info.engN + ')' : '')) + '</title>');
         if (c === 'r') out.push('<circle class="pulsering" r="8" fill="none" stroke="#F87171" stroke-opacity=".7" stroke-width="1.3"/>');
         out.push('<circle r="6.6" fill="' + col + '" opacity=".16"/>');
         out.push('<circle class="pin-body" r="3.4" fill="' + grad + '" stroke="#0B1120" stroke-width="1.1" filter="url(#softShadow)"/>');
@@ -938,7 +992,7 @@
       order.forEach(function (o) {
         if (placed.length >= 12) return;
         var info = o.info, s = info.site;
-        var meta = info.visits && info.visits.length ? info.vDays + '일' : '신규';
+        var meta = (info.visits && info.visits.length ? info.vDays + '일' : '신규') + ' · ' + (info.cycle || globalCycle()) + '일 주기';
         var label = trunc(s.name, 9);
         var w = pillW(label, meta);
         var cands = [
@@ -996,7 +1050,7 @@
       shown++;
       var c = info.vCls, col = COLOR[c], grad = GRAD[c];
       var unitN = info.vUnitN;
-      var title = s.name + ' · ' + info.vDays + '일 경과 · ' + unitN + '대';
+      var title = s.name + ' · ' + info.vDays + '일 경과(주기 ' + (info.cycle || globalCycle()) + '일) · ' + unitN + '대';
       var showRoute = s.route && !info.doneToday;
       var label = s.primary || (state.sites.length <= 14 && state.mode !== 'demo') || (state.mode !== 'demo' && shown <= 10);
       if (label) {
@@ -1100,13 +1154,13 @@
       D.siteInfos.forEach(function (i) { if (i.vDays != null && DG_KEYS.indexOf(i.site.district) >= 0) { dgSites++; dgUnits += i.vUnitN; } });
       var labeled = D.siteInfos.filter(function (i) { return i.vDays != null && i.site.primary && DG_KEYS.indexOf(i.site.district) >= 0; }).length;
       var footNote = state.mode === 'demo' ? '※ 가상 샘플' : state.mode === 'csv' ? '※ 주소록 데이터' : state.mode === 'supabase' ? '※ Supabase 실시간' : '※ 현장 앱 기록';
-      el.mapFoot1.innerHTML = '<b>원 안 = 방문 후 경과일</b>(30일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '대구·경북 ' + dgSites + '곳 ' + dgUnits + '대' + (dgSites > labeled ? ' · 큰 핀 ' + labeled + '곳 대표' : '') + ' · 파란 번호 = 순회 코스 · 핀 클릭 = 상세 보기 · ' + footNote + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
+      el.mapFoot1.innerHTML = '<b>원 안 = 방문 후 경과일</b>(업체별 주기 · 기본 ' + globalCycle() + '일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '대구·경북 ' + dgSites + '곳 ' + dgUnits + '대' + (dgSites > labeled ? ' · 큰 핀 ' + labeled + '곳 대표' : '') + ' · 파란 번호 = 순회 코스 · 핀 클릭 = 상세 보기 · ' + footNote + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
       setScale('50 km', 44.9 * MAP_VIEWS.dg.u);
     } else {
       el.pinsLayer.innerHTML = pinsNation(D);
       el.routeLayer.innerHTML = '';
       var footNote2 = state.mode === 'demo' ? '※ 가상 샘플' : state.mode === 'csv' ? '※ 주소록 데이터' : state.mode === 'supabase' ? '※ Supabase 실시간' : '※ 현장 앱 기록';
-      el.mapFoot1.innerHTML = '<b>핀 = 업체 위치</b> · 색 = 방문 후 경과일(30일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '표시 ' + shown + '곳 / 전체 ' + D.totalSites + '곳 · ' + D.totalUnits + '대 (전동 ' + D.evUnits + ' · 엔진 ' + D.engUnits + ') · 핀 클릭 = 상세 · ' + footNote2 + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
+      el.mapFoot1.innerHTML = '<b>핀 = 업체 위치</b> · 색 = 방문 후 경과일(업체별 주기 · 기본 ' + globalCycle() + '일) · ' + (pfTxt ? pfTxt + ' 기준 · ' : '') + '표시 ' + shown + '곳 / 전체 ' + D.totalSites + '곳 · ' + D.totalUnits + '대 (전동 ' + D.evUnits + ' · 엔진 ' + D.engUnits + ') · 핀 클릭 = 상세 · ' + footNote2 + ' · <b>기준 ' + kstTime(state.updatedAt) + '</b>';
       setScale('100 km', 89.8 * MAP_VIEWS.nation.u);
     }
     if (state.mode === 'supabase' && state.serverCounts) {
@@ -1142,7 +1196,7 @@
       el.chartTotal.setAttribute('data-sites', String(sumSites));
       el.chartTotal.setAttribute('data-units', String(sumUnits));
     }
-    el.chartNote.textContent = '권역 합계 ' + sumSites + '곳 · ' + sumUnits + '대 ' + (ok ? '= 전체 합계 일치' : '≠ 전체 합계 불일치') + ' · 주기 진행률 = 최근 30일 내 방문 완료 비중';
+    el.chartNote.textContent = '권역 합계 ' + sumSites + '곳 · ' + sumUnits + '대 ' + (ok ? '= 전체 합계 일치' : '≠ 전체 합계 불일치') + ' · 주기 진행률 = 업체별 주기 내 방문 완료 비중';
   }
 
   /* ─────────────── 렌더 : KPI ─────────────── */
@@ -1228,9 +1282,10 @@
     }
     if (D.overdue.list.length) {
       var o = D.overdue.list[0];
+      var oc = siteCycle(o.site);
       conds.push({
         t: anchor - 60000, kind: 'alert', cls: 'r', stat: '초과', statCls: 'r',
-        site: o.site.name, det: o.daysAgo + '일 경과 · D+' + o.over + ' · ' + (o.cls === 'r' ? '45일+ 초과' : '30일 주기 초과'), isNew: false
+        site: o.site.name, det: o.daysAgo + '일 경과 · D+' + o.over + ' · ' + (o.cls === 'r' ? Math.round(oc * 1.5) + '일+ 초과' : oc + '일 주기 초과'), isNew: false
       });
     }
     if (D.loadCheck.weekSites.length) {
@@ -1311,14 +1366,15 @@
       var cls = it.priority === 'P1' ? 'p1' : 'p2';
       if (it.type === 'site') {
         var o = it.info;
+        var ocyc = o.cycle || siteCycle(o.site);
         var pill = o.priority === 'P1' ? '오늘 1순위 방문' : (o.warnUnits > 0 ? '전화 확인' : '이번 주 포함');
-        var parts = [o.daysAgo + '일 경과'];
+        var parts = [o.daysAgo + '일 경과 · ' + ocyc + '일 주기'];
         if (o.warnUnits > 0 && o.minLoad != null) parts.push('<span class="warn">부하전압 ' + fmt1(o.minLoad) + 'V · 배터리 주의</span>');
-        else parts.push('30일 주기 ' + o.over + '일 초과');
+        else parts.push(ocyc + '일 주기 ' + o.over + '일 초과');
         if (String(o.site.memo || '').indexOf('2달') >= 0 && o.warnUnits === 0) parts.push('2달 주기 점검 미완');
         parts.push('지게차 ' + (o.site.units ? o.site.units.length : o.site.unitCount) + '대');
         out.push('<article class="qcard ' + cls + '" data-site-id="' + esc(o.site.id) + '" tabindex="0" role="button" aria-label="' + esc(o.site.name) + ' 상세 보기">'
-          + '<div class="qc-r1"><span class="pbadge ' + cls + '">' + o.priority + '</span><span class="qd">D+' + o.over + '</span><span class="qname">' + esc(trunc(o.site.name, 8)) + '</span>'
+          + '<div class="qc-r1"><span class="pbadge ' + cls + '">' + o.priority + '</span><span class="qd">D+' + o.over + '</span><span class="qcyc">' + ocyc + '일</span><span class="qname">' + esc(trunc(o.site.name, 8)) + '</span>'
           + '<span class="qpill ' + cls + '">' + pill + '</span></div>'
           + '<div class="qc-r2">'
           + (o.site.route && !o.doneToday ? '<span class="qroute">코스 ' + CIRCLED[o.site.route - 1] + '</span>' : '')
@@ -1365,6 +1421,7 @@
     var D = compute();
     window.__forkcareLastCompute = D;
     setModeBadge();
+    renderCycleLegend();
     renderChips(D);
     renderPins(D);
     renderChart(D);
@@ -1393,16 +1450,22 @@
     if (!info) { closeDrawer(); return; }
     var s = info.site;
     var c = info.cls;
+    var dcyc = info.cycle || siteCycle(s);
+    var dg = Math.round(dcyc * 0.67), dw = Math.round(dcyc * 1.5);
     var unitN = s.units ? s.units.length : (s.unitCount || 0);
     $('drDist').textContent = s.districtName + (s.route && !info.doneToday ? ' · 코스 ' + CIRCLED[s.route - 1] : '') + (info.doneToday ? ' · 오늘 방문 완료' : '');
     $('drName').textContent = s.name;
     var badge = $('drBadge');
     var noVisit = !info.visits || !info.visits.length;
     badge.className = 'dr-badge ' + (noVisit ? 'b' : c);
-    badge.textContent = noVisit ? '방문 기록 없음 (신규)' : (c === 'g' ? '정상 (20일 이내)' : c === 'b' ? '예정 (21–29일)' : c === 'a' ? '주의 · D+' + info.over : '45일+ 초과 · D+' + info.over);
+    badge.textContent = noVisit ? '방문 기록 없음 (신규)' : (c === 'g' ? '정상 (' + dg + '일 이내)' : c === 'b' ? '예정 (' + (dg + 1) + '–' + dcyc + '일)' : c === 'a' ? '주의 · D+' + info.over : dw + '일+ 초과 · D+' + info.over);
+    var cycB = $('drCycle');
+    if (cycB) cycB.textContent = dcyc + '일 주기';
     $('drAddr').textContent = (s.addr || '주소 미등록') + (s.phone ? ' · ☎ ' + s.phone : '');
     var daysBox = $('drDaysBox'), overBox = $('drOverBox');
     daysBox.className = c; overBox.className = c;
+    var overLabel = overBox ? overBox.querySelector('span') : null;
+    if (overLabel) overLabel.textContent = dcyc + '일 주기';
     $('drDays').textContent = noVisit ? '—' : info.daysAgo + '일';
     $('drOver').textContent = noVisit ? '신규' : (info.over <= 0 ? 'D-' + Math.abs(info.over) : 'D+' + info.over);
     $('drUnits').textContent = unitN + '대';
@@ -1475,7 +1538,7 @@
     var uout = [];
     (s.units || []).forEach(function (u) {
       var ud = u.lastVisit ? Math.max(0, diffDays(u.lastVisit, today)) : info.daysAgo;
-      var stale = ud > CYCLE_DAYS;
+      var stale = ud > (info.cycle || CYCLE_DAYS);
       if (u.unregistered) {
         uout.push('<div class="du-row unreg"><div class="du-id"><div class="du-idline"><i class="pw-badge ev">전동</i><b>' + esc(u.code || u.id) + '</b></div><span>장비 미등록 · 현장 앱 첫 방문 저장 시 실서버에 자동 등록</span></div></div>');
         return;
@@ -1667,7 +1730,7 @@
       if (!isFinite(unitN) || unitN < 1) unitN = 1;
       if (unitN > 200) unitN = 200;
       var lastDate = cols.last >= 0 ? parseDateLoose(r[cols.last]) : null;
-      var daysAgo = lastDate ? Math.max(0, diffDays(lastDate, today)) : CYCLE_DAYS;
+      var daysAgo = lastDate ? Math.max(0, diffDays(lastDate, today)) : globalCycle();
       var phone = cols.phone >= 0 ? (r[cols.phone] || '').trim() : '';
       var memo = cols.memo >= 0 ? (r[cols.memo] || '').trim() : '';
       var lat = cols.lat >= 0 ? parseFloat(String(r[cols.lat] || '').replace(',', '.')) : NaN;
@@ -2010,6 +2073,7 @@
       if (sv.length) units.forEach(function (u) { if (!u.lastVisit) u.lastVisit = kstDate(parseISO(sv[0].at)); });
       sites.push({
         id: r.id, name: r.name,
+        visit_cycle_days: r.visit_cycle_days != null && Number(r.visit_cycle_days) > 0 ? Number(r.visit_cycle_days) : null,
         district: dKey,
         districtName: r.region || r.district || (dKey !== 'other' ? distName(dKey) : '기타 지역'),
         x: pos.x, y: pos.y, unitCount: units.length,
@@ -2243,12 +2307,17 @@
             // 현장 앱(/forkcare/)이 기록을 저장할 때마다 BroadcastChannel('forkcare-live')로 보내는 신호
             if (state.mode === 'supabase') scheduleSync(0);
             else importFieldApp(true);
+          } else if (m.type === 'forkcare:cycle-changed') {
+            // v1.6 : 현장 앱에서 방문 주기(전체 기본·업체별)를 바꾸면 즉시 반영
+            renderAll();
+            if (state.mode === 'supabase') scheduleSync(300);
           }
         };
       }
     } catch (e) { bc = null; }
     window.addEventListener('storage', function (e) {
       if (e.key === LS_TV) reloadFromStorage();
+      if (e.key === LS_CYCLE_GLOBAL || e.key === LS_CYCLE_SITES) renderAll();   // v1.6 : 주기 변경 즉시 반영
     });
   }
 
@@ -2671,7 +2740,8 @@
 
     // 테스트/디버그 훅 (읽기 전용 상태 확인용 — 게이트 화면에서도 읽을 수 있게 먼저 만든다)
     window.__forkcareTV = {
-      version: '1.5',
+      version: '1.6',
+      getCycle: function () { return { global: globalCycle(), sites: siteCycleMap() }; },
       getNet: function () { return { status: sbNet.status, http: sbNet.http, lastOkAt: sbNet.lastOkAt, lastTryAt: sbNet.lastTryAt, err: sbNet.err, ws: sbNet.ws, rtMode: rtMode }; },
       liveText: function () { var t = $('liveTxt'); return t ? t.textContent : ''; },
       adminMode: ADMIN_MODE,

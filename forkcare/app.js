@@ -2,6 +2,8 @@
  * 포크케어 (ForkCare) — 현장 정기 방문·증류수·점검 관리 PWA 프로토타입
  * 서버 비용 없음: localStorage(장비·방문기록 메타) + IndexedDB(압축 사진)
  * 디자인: work/care-app-v2 확정 v2 시안 (색상·폰트·레이아웃 계승)
+ * v1.6: 방문 주기 사용자 설정 — 전체 기본(15/30/45/60/직접) + 업체별 개별 주기,
+ *       하드코딩 30일/45일 제거·주기별 동적 임박 계산, sites.visit_cycle_days 연동
  * ========================================================================= */
 (function () {
   'use strict';
@@ -14,10 +16,15 @@
   var LS_SB_CATALOG = 'forkcare.supabase.catalog.v1'; // sites·equipment id 매칭 캐시
   var DB_NAME = 'forkcare-photos';
   var DB_STORE = 'photos';
-  var CYCLE_DAYS = 30;        // 정기 방문 주기 (30일 — TV 관제판 v1.2와 동일)
+  var CYCLE_DAYS = 30;        // 전체 기본 방문 주기 (30일 · 설정에서 15/30/45/60/직접 변경 — v1.6)
   var LOAD_CHECK_DAYS = 56;   // 부하 전압 점검 주기 (약 2달)
-  var SOON_DAYS = 7;          // 임박 기준 (D-7 이내)
+  var SOON_DAYS = 7;          // 임박 기준 (D-7 이내 · 주기 30일일 때. v1.6부터 주기별 동적 계산)
   var INSP_SOON_DAYS = 30;    // 엔진 정기검사 임박 기준 (D-30 이내 — TV 관제판 v1.2와 동일)
+  /* v1.6 : 방문 주기 사용자 설정 — 전체 기본(15/30/45/60/직접 1~365일) + 업체별 개별 주기 */
+  var CYCLE_PRESETS = [15, 30, 45, 60];
+  var LS_CYCLE_GLOBAL = 'forkcare.cycle.global.v1';   // 전체 기본 주기(일) — 없으면 30일
+  var LS_CYCLE_SITES = 'forkcare.cycle.sites.v1';     // 업체별 개별 주기 {사이트키: 일수} (0 = 기본값 따름)
+  var LS_CYCLE_SYNC = 'forkcare.cycle.sync.v1';       // 실서버 PATCH 대기 상태 { pending: n } — 컬럼 없을 때 폴백 표시
   var STATE_VERSION = 3;
   var SAMPLE_ID = 'nation-45x440';
   var ENG_OPTS = ['정상', '점검', '교환', '보충'];
@@ -538,6 +545,7 @@
           hourMeter: e.hour_meter != null ? Number(e.hour_meter) : null,
           plateNo: e.plate_no || null,
           inspectDate: e.inspection_date ? String(e.inspection_date).slice(0, 10) : null,
+          visitCycleDays: s.visit_cycle_days != null && Number(s.visit_cycle_days) > 0 ? parseInt(s.visit_cycle_days, 10) : null,
           serverSiteId: s.id, serverEqId: e.id, server: true
         };
         siteArr.push(u); units.push(u);
@@ -551,6 +559,7 @@
             model: '미등록 호기 ' + pad2(k + 1), histModel: '미등록 호기 · 전동', reportModel: '미등록 호기', battery: '',
             area: s.address || '', lat: typeof s.lat === 'number' ? s.lat : null, lng: typeof s.lng === 'number' ? s.lng : null,
             act: 'qr', qrDamaged: false, loadCheckedAt: null, loadV: null, hourMeter: null, plateNo: null, inspectDate: null,
+            visitCycleDays: s.visit_cycle_days != null && Number(s.visit_cycle_days) > 0 ? parseInt(s.visit_cycle_days, 10) : null,
             serverSiteId: s.id, serverEqId: null, placeholder: true, server: true
           };
           siteArr.push(ph); units.push(ph);
@@ -709,6 +718,7 @@
     }
     if (visit.plug) note += ' · 충전플러그 ' + visit.plug;
     if (visit.memo) note += ' · 메모 ' + visit.memo;
+    if (visit.id) note += ' · ID ' + visit.id;   /* v1.6 : 고객 보고서 링크(로컬 id)를 실서버에서도 찾을 수 있게 */
     return {
       site_id: siteId,
       equipment_id: eqId || null,
@@ -876,6 +886,7 @@
         visitsByUnitCache = null;
         try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
       }
+      retryPendingSiteCycles();   /* v1.6 : 주기 SQL 대기 건 재시도 */
       cloudState.status = 'connected';
       cloudState.msg = (data.sites.length ? 'LIVE · 실서버 연결됨' : '실서버 연결됨 · 업체 0곳(샘플 표시 중)') +
         ' · sites ' + data.sites.length + ' · equipment ' + data.equipment.length + ' · visits ' + data.visits.length +
@@ -921,6 +932,7 @@
         try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
         render();
       }
+      retryPendingSiteCycles();   /* v1.6 : 주기 SQL 대기 건 재시도 */
       cloudState.conn = 'ok'; cloudState.status = 'connected';
       cloudState.msg = '연결 성공(HTTP ' + data.http.sites + '/' + data.http.equipment + '/' + data.http.visits + ') · sites ' + data.sites.length + ' · equipment ' + data.equipment.length + ' · visits ' + data.visits.length;
       refreshCloudUi();
@@ -947,13 +959,39 @@
     saveCloudCfg();
     cloudSyncNow(false).then(function (ok) { if (ok) toast('기본 실서버에 연결했습니다'); });
   }
+  /* v1.6 : 방문 주기 칩 (설정 모달의 전체 기본 + 장비 상세의 업체별) */
+  function cycChipsHTML(sel, scope) {
+    var defs = scope === 'global'
+      ? CYCLE_PRESETS.map(function (p) { return [String(p), p + '일']; })
+      : [['0', '기본값(' + globalCycle() + '일)']].concat(CYCLE_PRESETS.map(function (p) { return [String(p), p + '일']; }));
+    var isPreset = sel > 0 && CYCLE_PRESETS.indexOf(sel) >= 0;
+    return defs.map(function (c) {
+      return '<button type="button" class="cyc-chip' + (String(sel) === c[0] ? ' on' : '') + '" data-cyc="' + c[0] + '" data-cycscope="' + scope + '">' + c[1] + '</button>';
+    }).join('') +
+      '<button type="button" class="cyc-chip' + (!isPreset && sel > 0 ? ' on' : '') + '" data-cyc="custom" data-cycscope="' + scope + '">직접</button>';
+  }
+  function cycCustomHTML(sel, id) {
+    var isPreset = sel > 0 && CYCLE_PRESETS.indexOf(sel) >= 0;
+    return '<input type="number" id="' + id + '" class="cyc-custom" min="1" max="365" inputmode="numeric" placeholder="1~365일 직접 입력"' + (!isPreset && sel > 0 ? ' value="' + sel + '"' : ' hidden') + '>';
+  }
+  function cycleSyncHintText() {
+    var st = cycleSyncState();
+    return st.pending ? ' · 실서버 컬럼 추가 전까지 업체별 주기 ' + st.pending + '건은 이 폰에만 저장(주기 SQL 대기 · SQL 실행 후 자동 동기화)' : '';
+  }
   function openSettingsModal() {
     var urlVal = cloud.url || SB_DEFAULT.url;
     var keyVal = cloud.key || SB_DEFAULT.key;
+    var gsel = globalCycle();
     var html = '<div class="modal"><div class="modal-card set-card" role="dialog" aria-modal="true" aria-label="설정 · 연동">' +
       '<div class="modal-grab"></div>' +
       '<div class="modal-title">' + icon('i-gear') + '설정 · 연동</div>' +
       '<div class="modal-sub">현장 기록은 이 폰에 먼저 저장되고, 기본으로 <b>실서버(Supabase)</b>에 자동 연결됩니다. 저장하면 서버로 보내져 TV 관제판에 실시간 반영됩니다.</div>' +
+      '<div class="set-sec">' +
+        '<div class="set-h"><span>' + icon('i-clock') + '방문 주기 (전체 기본)</span><span class="set-tag" id="cycGlobalTag">' + gsel + '일</span></div>' +
+        '<div class="cyc-chips" id="cycGlobalChips" role="group" aria-label="전체 기본 방문 주기">' + cycChipsHTML(gsel, 'global') + '</div>' +
+        cycCustomHTML(gsel, 'cycGlobalCustom') +
+        '<div class="set-hint">개별 주기가 정해지지 않은 업체는 이 기본 주기를 따릅니다. 임박 기준도 주기에 맞춰 자동 계산됩니다(15일 주기 → D-3, 30일 이상 → D-7). 업체별 개별 주기는 <b>장비 상세</b> 화면의 [방문 주기]에서 정합니다.' + esc(cycleSyncHintText()) + '</div>' +
+      '</div>' +
       '<div class="set-sec">' +
         '<div class="set-h"><span>' + icon('i-tv') + 'TV 관제판</span><span class="set-tag">실시간</span></div>' +
         '<div class="set-desc">TV 관제판은 실서버를 통해 다른 기기와도 자동으로 이어집니다. 같은 브라우저에서는 <b>기록 저장 즉시</b> 반영됩니다.</div>' +
@@ -978,6 +1016,47 @@
     if (d) d.addEventListener('click', cloudDisconnect);
     var df = document.getElementById('fSbDefault');
     if (df) df.addEventListener('click', cloudUseDefault);
+    bindCycleChips(document.getElementById('cycGlobalChips'), document.getElementById('cycGlobalCustom'), function (n) {
+      if (setGlobalCycle(n)) { refreshCycleGlobalUi(); render(); }
+    });
+    var cg = document.getElementById('cycGlobalCustom');
+    if (cg) {
+      var onG = function () {
+        var n = parseInt(cg.value, 10);
+        if (n >= 1 && n <= 365) { if (setGlobalCycle(n)) { refreshCycleGlobalUi(); render(); } }
+      };
+      cg.addEventListener('input', onG);
+      cg.addEventListener('change', onG);
+    }
+  }
+  /* 전체 기본 주기 칩·직접 입력 — 선택 즉시 저장·반영 */
+  function bindCycleChips(box, customEl, apply) {
+    if (!box) return;
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-cyc]') : null;
+      if (!b) return;
+      var v = b.getAttribute('data-cyc');
+      if (v === 'custom') {
+        if (customEl) { customEl.hidden = false; customEl.focus(); }
+        return;
+      }
+      if (customEl) customEl.hidden = true;
+      apply(parseInt(v, 10));
+    });
+  }
+  function refreshCycleGlobalUi() {
+    var tag = document.getElementById('cycGlobalTag');
+    var g = globalCycle();
+    if (tag) tag.textContent = g + '일';
+    var box = document.getElementById('cycGlobalChips');
+    if (box) {
+      box.querySelectorAll('[data-cyc]').forEach(function (b) {
+        var v = b.getAttribute('data-cyc');
+        b.classList.toggle('on', v === String(g) || (v === 'custom' && CYCLE_PRESETS.indexOf(g) < 0));
+      });
+      var base = box.querySelector('[data-cyc="0"]');
+      if (base) base.textContent = '기본값(' + g + '일)';
+    }
   }
 
   var dbPromise = null;
@@ -1085,25 +1164,147 @@
     var arr = visitsOf(unitId);
     return arr.length ? arr[0] : null;
   }
+
+  /* ── v1.6 : 방문 주기 — 전체 기본 + 업체별 개별 ─────────────────────────
+   *  · 전체 기본 주기 : 설정 화면에서 15/30/45/60/직접(1~365일) · localStorage 저장
+   *  · 업체별 개별 주기 : 장비 상세 [방문 주기]에서 '기본값 따름/15/30/45/60/직접'
+   *    - 실서버 sites.visit_cycle_days 컬럼이 있으면 PATCH로 함께 저장 (기존 데이터 무손실)
+   *    - 컬럼이 아직 없으면(PGRST204) 이 폰에 저장하고 '주기 SQL 대기' 힌트 — 앱은 절대 안 깨짐
+   *  · 계산 통일 : cycleDays = 개별주기 || 서버주기 || 전체기본 || 30
+   *    dueSoonWindow = cycleDays <= 15 ? 3 : min(7, floor(cycleDays * 0.25))
+   * ------------------------------------------------------------------- */
+  function globalCycle() {
+    try {
+      var n = parseInt(localStorage.getItem(LS_CYCLE_GLOBAL), 10);
+      if (n >= 1 && n <= 365) return n;
+    } catch (e) {}
+    return CYCLE_DAYS;
+  }
+  function setGlobalCycle(n) {
+    n = parseInt(n, 10);
+    if (!(n >= 1 && n <= 365)) return false;
+    try { localStorage.setItem(LS_CYCLE_GLOBAL, String(n)); } catch (e) {}
+    notifyCycleChanged();
+    return true;
+  }
+  function siteCycleMap() {
+    try {
+      var o = JSON.parse(localStorage.getItem(LS_CYCLE_SITES) || '{}');
+      if (o && typeof o === 'object' && !Array.isArray(o)) return o;
+    } catch (e) {}
+    return {};
+  }
+  function saveSiteCycleMap(m) {
+    try { localStorage.setItem(LS_CYCLE_SITES, JSON.stringify(m)); } catch (e) {}
+    notifyCycleChanged();
+  }
+  function siteKeyOf(u) {
+    return u && u.serverSiteId ? 'id:' + u.serverSiteId : 'name:' + hayName(u && u.company);
+  }
+  function siteCycleOfKey(key) {
+    var m = siteCycleMap();
+    if (Object.prototype.hasOwnProperty.call(m, key)) {
+      var v = parseInt(m[key], 10);
+      return v > 0 ? v : 0;   /* 0 = 기본값 따름 (명시 선택) */
+    }
+    return null;              /* 미설정 */
+  }
+  function cycleForUnit(u) {
+    var local = siteCycleOfKey(siteKeyOf(u));
+    if (local != null) return local > 0 ? local : globalCycle();
+    var sv = u && u.visitCycleDays != null ? parseInt(u.visitCycleDays, 10) : 0;
+    if (sv > 0) return sv;
+    return globalCycle();
+  }
+  function dueSoonWin(c) {
+    c = Number(c) > 0 ? Number(c) : 30;
+    return c <= 15 ? 3 : Math.min(7, Math.floor(c * 0.25));
+  }
+  function cycleSyncState() {
+    try {
+      var o = JSON.parse(localStorage.getItem(LS_CYCLE_SYNC) || '{}');
+      if (o && typeof o === 'object') return { pending: Math.max(0, parseInt(o.pending, 10) || 0) };
+    } catch (e) {}
+    return { pending: 0 };
+  }
+  function saveCycleSyncState(st) {
+    try { localStorage.setItem(LS_CYCLE_SYNC, JSON.stringify(st)); } catch (e) {}
+  }
+  function notifyCycleChanged() {
+    try {
+      if (!liveChannel && 'BroadcastChannel' in window) liveChannel = new BroadcastChannel(CH_NAME);
+      if (liveChannel) liveChannel.postMessage({ type: 'forkcare:cycle-changed', global: globalCycle(), ts: Date.now() });
+    } catch (e) {}
+  }
+  /* 업체별 주기를 실서버 sites.visit_cycle_days에 저장 (컬럼이 없으면 조용히 로컬 폴백) */
+  function pushSiteCycle(u, n) {
+    if (!cloudOn() || !u || !u.serverSiteId) return;
+    var body = { visit_cycle_days: n > 0 ? n : null };
+    cloudJson('/rest/v1/sites?id=eq.' + encodeURIComponent(u.serverSiteId), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(body)
+    }).then(function (rows) {
+      var row = Array.isArray(rows) ? rows[0] : rows;
+      if (row && row.id) {
+        u.visitCycleDays = n > 0 ? n : null;
+        if (cloudCatalog && Array.isArray(cloudCatalog.sites)) {
+          for (var i = 0; i < cloudCatalog.sites.length; i++) {
+            if (cloudCatalog.sites[i] && cloudCatalog.sites[i].id === u.serverSiteId) { cloudCatalog.sites[i].visit_cycle_days = body.visit_cycle_days; break; }
+          }
+          saveCloudCatalog(cloudCatalog);
+        }
+        var st = cycleSyncState();
+        if (st.pending > 0) { st.pending = Math.max(0, st.pending - 1); saveCycleSyncState(st); refreshCloudUi(); }
+      }
+    }).catch(function (err) {
+      var msg = String((err && err.message) || err || '');
+      if (/PGRST204|Could not find the|visit_cycle_days/i.test(msg)) {
+        var st = cycleSyncState(); st.pending += 1; saveCycleSyncState(st); refreshCloudUi();
+      }
+      /* 그 외 오류도 로컬 값은 그대로 유지 — 서버 저장은 다음 동기화 때 다시 시도 */
+    });
+  }
+  /* 동기화 성공 뒤 '주기 SQL 대기' 건이 있으면 조용히 다시 시도 */
+  function retryPendingSiteCycles() {
+    var st = cycleSyncState();
+    if (!st.pending || !cloudOn()) return;
+    var m = siteCycleMap();
+    var keys = Object.keys(m);
+    if (!keys.length) return;
+    state.units.forEach(function (u) {
+      if (!u.serverSiteId) return;
+      var k = siteKeyOf(u);
+      if (Object.prototype.hasOwnProperty.call(m, k) && parseInt(m[k], 10) > 0) pushSiteCycle(u, parseInt(m[k], 10));
+    });
+  }
+  function applySiteCycle(u, n) {
+    var k = siteKeyOf(u);
+    var m = siteCycleMap();
+    n = parseInt(n, 10);
+    if (!(n >= 1 && n <= 365)) { delete m[k]; n = 0; } else { m[k] = n; }
+    saveSiteCycleMap(m);
+    if (cloudOn() && u.serverSiteId) pushSiteCycle(u, n);
+  }
   function unitInfo(u) {
     var arr = visitsOf(u.id);
     var last = arr.length ? arr[0] : null;
     var pw = unitPower(u);
     var insp = pw === 'eng' ? inspStatus(u.inspectDate) : null;
     if (!last) {
-      return { code: 'none', cls: 'gray', badge: '기록 없음', daysLeft: null, last: null, due: null, count: 0, totalWater: 0, lastVoltage: null, doneToday: false, power: pw, insp: insp };
+      return { code: 'none', cls: 'gray', badge: '기록 없음', daysLeft: null, last: null, due: null, count: 0, totalWater: 0, lastVoltage: null, doneToday: false, power: pw, insp: insp, cycle: cycleForUnit(u) };
     }
     var lastDate = dateOnly(last.at);
-    var due = addDays(lastDate, CYCLE_DAYS);
+    var cyc = cycleForUnit(u);                 /* v1.6 : 업체별 주기 반영 */
+    var win = dueSoonWin(cyc);
+    var due = addDays(lastDate, cyc);
     var dLeft = diffDays(todayISO(), due);
     var code, badge, cls;
     if (dLeft < 0) { code = 'late'; cls = 'red'; badge = '지연 D+' + (-dLeft); }
-    else if (dLeft <= SOON_DAYS) { code = 'soon'; cls = 'amber'; badge = '임박 D-' + dLeft; }
+    else if (dLeft <= win) { code = 'soon'; cls = 'amber'; badge = '임박 D-' + dLeft; }
     else { code = 'ok'; cls = 'green'; badge = '여유 D-' + dLeft; }
     var total = arr.reduce(function (a, v) { return a + (Number(v.water) || 0); }, 0);
     var lv = null;
     for (var i = 0; i < arr.length; i++) { if (arr[i].base != null) { lv = arr[i].base; break; } }
-    return { code: code, cls: cls, badge: badge, daysLeft: dLeft, last: last, due: due, count: arr.length, totalWater: total, lastVoltage: lv, doneToday: lastDate === todayISO(), power: pw, insp: insp };
+    return { code: code, cls: cls, badge: badge, daysLeft: dLeft, last: last, due: due, count: arr.length, totalWater: total, lastVoltage: lv, doneToday: lastDate === todayISO(), power: pw, insp: insp, cycle: cyc };
   }
   function counts() {
     var c = { all: state.units.length, late: 0, soon: 0, ok: 0, dmg: 0, todayNeed: 0, ev: 0, eng: 0, inspOver: 0, inspSoon: 0 };
@@ -1449,7 +1650,8 @@
       '<div class="map-meta"><span class="live-badge" id="liveBadge"><i></i>연결 확인 중…</span>전국 ' + c.all + '대 · 전동 ' + c.ev + ' · 엔진 ' + c.eng + ' · ' + nowTimeKST() + ' 기준</div>' +
       '<div class="map-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>' +
       '<div class="map-offline-tag" id="mapOfflineTag" hidden>오프라인 · 기본 배경</div>' +
-      '<div class="map-ctl"><button class="ctl-btn" data-map-ctl="fit" aria-label="전체 보기" title="전체 보기">' + icon('i-locate') + '</button>' +
+      '<div class="map-ctl"><button class="ctl-btn" data-map-ctl="loc" aria-label="내 위치" title="내 위치">' + icon('i-locate') + '</button>' +
+      '<button class="ctl-btn" data-map-ctl="fit" aria-label="전체 보기" title="전체 보기">' + icon('i-grid') + '</button>' +
       '<div class="ctl-group"><button data-map-ctl="in" aria-label="확대" title="확대">' + icon('i-plus') + '</button><button data-map-ctl="out" aria-label="축소" title="축소">' + icon('i-minus') + '</button></div></div>' +
       '<div id="selCardWrap">' + (sel ? selCardHTML(sel) : '<div class="sel-card st-gray"><div class="sel-name">표시할 장비가 없어요</div><div class="sel-meta">다른 상태 칩을 눌러 보세요</div></div>') + '</div>' +
       '</div>' + tabbar('map') + '</section>';
@@ -1457,12 +1659,12 @@
 
   /* ---------- 7.1b 실제 인터랙티브 지도 (Leaflet + OpenStreetMap 타일) ---------- */
   var TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-  var mapCtx = { map: null, tiles: null, layer: null, markers: {}, selId: null, onOnline: null };
+  var mapCtx = { map: null, tiles: null, layer: null, markers: {}, selId: null, onOnline: null, meMarker: null };
 
   function destroyMap() {
     if (mapCtx.onOnline) { try { window.removeEventListener('online', mapCtx.onOnline); } catch (e) {} }
     if (mapCtx.map) { try { mapCtx.map.remove(); } catch (e) {} }
-    mapCtx.map = null; mapCtx.tiles = null; mapCtx.layer = null; mapCtx.markers = {}; mapCtx.selId = null; mapCtx.onOnline = null;
+    mapCtx.map = null; mapCtx.tiles = null; mapCtx.layer = null; mapCtx.markers = {}; mapCtx.selId = null; mapCtx.onOnline = null; mapCtx.meMarker = null;
   }
   function hasCoords(u) {
     return !!u && typeof u.lat === 'number' && typeof u.lng === 'number' && isFinite(u.lat) && isFinite(u.lng);
@@ -1671,6 +1873,23 @@
   }
 
   /* ---------- 7.3 장비별 이력 ---------- */
+  /* v1.6 : 이 업체(사업장)만의 개별 방문 주기 카드 — 장비 상세 화면 */
+  function cycleCardHTML(u) {
+    var k = siteKeyOf(u);
+    var local = siteCycleOfKey(k);
+    var serverC = u.visitCycleDays != null ? parseInt(u.visitCycleDays, 10) : 0;
+    var sel = local != null ? local : (serverC > 0 ? serverC : 0);   /* 0 = 기본값 따름 */
+    var eff = cycleForUnit(u);
+    var hint;
+    if (local != null) hint = '이 업체 개별 주기 ' + eff + '일 · 임박 D-' + dueSoonWin(eff);
+    else if (serverC > 0) hint = '실서버 개별 주기 ' + eff + '일 · 임박 D-' + dueSoonWin(eff);
+    else hint = '전체 기본 주기 ' + eff + '일 따름 · 임박 D-' + dueSoonWin(eff);
+    if (u.serverSiteId && cycleSyncState().pending) hint += ' · 주기 SQL 대기(이 폰 저장 우선)';
+    return '<div class="cyc-card"><div class="cc-head"><h3>' + icon('i-clock') + '방문 주기 <small>' + esc(u.company) + '</small></h3><span class="cc-hint">이 업체만 다르게</span></div>' +
+      '<div class="cyc-chips" id="cycChips" role="group" aria-label="이 업체의 방문 주기">' + cycChipsHTML(sel, 'site') + '</div>' +
+      cycCustomHTML(sel, 'cycCustom') +
+      '<div class="cyc-hint" id="cycHint">' + esc(hint) + '</div></div>';
+  }
   function voltageChart(ascVisits) {
     var pts = ascVisits.filter(function (v) { return v.base != null && !isNaN(Number(v.base)); }).slice(-6);
     if (!pts.length) return '<div class="chart-empty">아직 전압 기록이 없어요</div>';
@@ -1779,6 +1998,7 @@
       '<button class="qbtn" data-report="' + (latest ? latest.id : '') + '">' + icon('i-doc') + '고객 보고</button>' +
       '</div>' +
       statsHTML +
+      cycleCardHTML(u) +
       (eng
         ? '<div class="chart-card eng-last"><div class="cc-head"><h3>최근 엔진 점검</h3><span class="cc-hint">' + (latest ? fmtStamp(latest.at) : '기록 없음') + '</span></div>' + engLastHTML(latest && latest.eng) + '</div>'
         : (avg != null ? '<div class="hours-avg">' + icon('i-gauge') + '월평균 가동 <b>' + fmtNum(avg) + 'h</b> · 최근 계기판 <b>' + fmtNum(hours) + 'h</b></div>' : '') +
@@ -1944,7 +2164,9 @@
     if (!v) return notFound('보고서를 찾을 수 없어요');
     var x = unitById(v.unitId);
     if (!x) return notFound('보고서를 찾을 수 없어요');
-    var u = x.u;
+    return reportBodyHTML(v, x.u, false);
+  }
+  function reportBodyHTML(v, u, pub) {
     var d = dateOnly(v.at);
     var cells;
     if (v.eng) {
@@ -1957,7 +2179,7 @@
         ['작업유형', workText(v.work)],
         ['가동시간', v.eng.hours != null ? fmtNum(v.eng.hours) + 'hr' : '–'],
         ['정기검사일', v.inspectDate || u.inspectDate || '–'],
-        ['다음예정', addDays(d, CYCLE_DAYS)]
+        ['다음예정', addDays(d, cycleForUnit(u))]
       ];
     } else {
       cells = [
@@ -1968,7 +2190,7 @@
         ['작업유형', workText(v.work)],
         ['보충량', waterText(v)],
         ['측정전압', v.base != null ? fmtV(v.base) + 'V' : '–'],
-        ['다음예정', addDays(d, CYCLE_DAYS)]
+        ['다음예정', addDays(d, cycleForUnit(u))]
       ];
       if (v.load != null || v.hours != null) {
         cells.push(['부하 전압', v.load != null ? fmtV(v.load) + 'V' : '–']);
@@ -1991,7 +2213,7 @@
       }).join('') + '</div>'
       : '<div class="chart-empty">촬영된 증빙 사진이 없습니다</div>';
     return '<section class="screen screen-report">' +
-      '<header class="rp-top"><button class="icon-btn rp-back no-print" data-back="#/unit/' + u.id + '" aria-label="뒤로">' + icon('i-back') + '</button>' +
+      '<header class="rp-top">' + (pub ? '' : '<button class="icon-btn rp-back no-print" data-back="#/unit/' + u.id + '" aria-label="뒤로">' + icon('i-back') + '</button>') +
       '<div class="rp-brand"><span class="brand-mark">' + icon('i-fork') + '</span><span>포크케어 · 정기점검 완료보고서</span></div>' +
       '<span class="rp-doc">' + reportDocNo(v, u) + '</span></header>' +
       '<div class="rp-body">' +
@@ -2003,10 +2225,10 @@
       '<div class="rp-title">증빙 사진 <small>' + photos.length + '장</small></div>' + photosHTML +
       '<p class="rp-note">이 보고서는 방문 당시 확인·촬영한 내용만 담았습니다.<br>링크를 받은 고객은 앱 설치 없이 바로 열람할 수 있습니다.</p>' +
       '</div>' +
-      '<div class="rp-actions no-print">' +
+      (pub ? '' : '<div class="rp-actions no-print">' +
       '<button class="btn-kakao" id="copyReport">' + icon('i-chat') + '보고서 내용 복사</button>' +
       '<button class="btn-pdf" id="printReport">' + icon('i-pdf') + '인쇄 / PDF</button>' +
-      '</div></section>';
+      '</div>') + '</section>';
   }
   function reportText(v) {
     var x = unitById(v.unitId);
@@ -2027,8 +2249,9 @@
     reportChecklist(v).forEach(function (r) {
       lines.push('- ' + r.name + (r.sub ? ' (' + r.sub + ')' : '') + ': ' + r.badge);
     });
-    lines.push('다음 예정: ' + addDays(d, CYCLE_DAYS));
-    lines.push('보고서 링크: ' + APP_BASE + '#/report/' + v.id);
+    lines.push('다음 예정: ' + addDays(d, cycleForUnit(u)));
+    /* v1.6 : 실서버에 저장된 방문은 서버 UUID 링크로 공유 — 고객(비인증) 기기에서도 열림 */
+    lines.push('보고서 링크: ' + APP_BASE + '#/report/' + (v.serverId || v.id));
     return lines.join('\n');
   }
 
@@ -2561,8 +2784,31 @@
         if (k === 'in') mapCtx.map.zoomIn();
         else if (k === 'out') mapCtx.map.zoomOut();
         else if (k === 'fit') { fitVisible(); toast('전체 보기로 맞췄어요'); }
+        else if (k === 'loc') showMyLocation();
       });
     });
+  }
+
+  /* ── v1.6 : 내 위치 버튼 — GPS 1회 갱신 · 파란 펄스 마커 · 실패 시 토스트 안내 ── */
+  function showMyLocation() {
+    if (!mapCtx.map) return;
+    if (!('geolocation' in navigator) || !navigator.geolocation) { toast('이 기기에서는 위치를 사용할 수 없어요'); return; }
+    toast('현재 위치를 찾는 중…');
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      if (!mapCtx.map) return;   /* 대기 중 화면이 바뀌면 무시 */
+      var ll = [pos.coords.latitude, pos.coords.longitude];
+      if (mapCtx.meMarker) mapCtx.meMarker.setLatLng(ll);
+      else {
+        var me = L.divIcon({ className: 'me-pin', html: '<span class="me-ring"></span><span class="me-dot"></span>', iconSize: [22, 22], iconAnchor: [11, 11] });
+        mapCtx.meMarker = L.marker(ll, { icon: me, zIndexOffset: 2000, interactive: false, keyboard: false }).addTo(mapCtx.map);
+      }
+      mapCtx.map.flyTo(ll, Math.max(mapCtx.map.getZoom(), 15), { animate: true, duration: 0.6 });
+      var acc = pos.coords && pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null;
+      toast('내 위치 표시' + (acc ? ' · 정확도 약 ' + acc + 'm' : ''));
+    }, function (err) {
+      var code = err && err.code;
+      toast(code === 1 ? '위치 권한을 허용해 주세요' : code === 3 ? 'GPS 신호를 못 잡았어요 · 잠시 후 다시 시도해 주세요' : 'GPS 신호를 못 잡았어요');
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
   }
 
   function bindUnits(view) {
@@ -2612,6 +2858,24 @@
 
   function bindUnit(view) {
     bindCommon(view);
+    /* v1.6 : 업체별 개별 방문 주기 */
+    var r0 = parseRoute();
+    var xu = r0.name === 'unit' ? (unitById(r0.id) || {}).u : null;
+    if (xu) {
+      bindCycleChips(document.getElementById('cycChips'), document.getElementById('cycCustom'), function (n) {
+        applySiteCycle(xu, n);
+        render();
+      });
+      var cc = document.getElementById('cycCustom');
+      if (cc) {
+        var onC = function () {
+          var n = parseInt(cc.value, 10);
+          if (n >= 1 && n <= 365) { applySiteCycle(xu, n); render(); }
+        };
+        cc.addEventListener('input', onC);
+        cc.addEventListener('change', onC);
+      }
+    }
     view.querySelectorAll('.tl-thumb').forEach(function (t) {
       t.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -2844,6 +3108,20 @@
   }
 
   function onHashChange() {
+    /* 앱이 아직 부팅 전(게이트 잠금 상태)이면 아무 것도 그리지 않는다 — 게이트 유지 */
+    if (!publicMode && !appBooted) return;
+    /* v1.6 : 공개 보고서 화면에서 다른 경로로 나가면 다시 직원 게이트로 잠근다 */
+    if (publicMode) {
+      var pr = parseRoute();
+      if (pr.name !== 'report') {
+        publicMode = false;
+        publicVisitId = null;
+        document.body.classList.remove('public-report');
+        acShowGate(false);
+        return;
+      }
+      if (pr.id !== publicVisitId) { startPublicReport(pr.id); return; }   /* 보고서 → 보고서 전환도 공개 경로로 */
+    }
     var cur = routeKey();
     if (navStack.length >= 2 && navStack[navStack.length - 2] === cur) navStack.pop();
     else if (navStack[navStack.length - 1] !== cur) navStack.push(cur);
@@ -2866,6 +3144,105 @@
   var acBusy = false;
   var acBgBusy = false;
   var appBooted = false;
+
+  /* ── v1.6 : 고객 보고서 링크(#/report/…) 공개 열람 ─────────────────────
+   *  · 인증 토큰이 없어도 #/report/{id} 는 비번 게이트 없이 그 1건의 읽기 전용 보고서만 렌더링
+   *    (탭바·지도·장비 목록·설정·뒤로·복사 버튼 일절 없음 — 다른 데이터 노출 0)
+   *  · 로컬에 없는 보고서는 실서버에서 찾는다: 서버 UUID 링크면 id=eq.{uuid},
+   *    로컬 id 링크면 visits note 말미의 ' · ID {id}' 표시로 검색
+   *  · 못 찾으면 "보고서를 찾을 수 없습니다" 안내만 표시 (게이트로 튀지 않음)
+   *  · #/report/ 외의 모든 경로는 직원용 비번 게이트 그대로 유지
+   * ------------------------------------------------------------------- */
+  var publicMode = false;
+  var publicVisitId = null;
+  function publicNotFoundHTML() {
+    return '<section class="screen screen-report"><header class="rp-top"><div class="rp-brand"><span class="brand-mark">' + icon('i-fork') + '</span><span>포크케어 · 정기점검 완료보고서</span></div></header>' +
+      '<div class="rp-body"><div class="pub-empty"><b>보고서를 찾을 수 없습니다</b>' +
+      '<p>링크가 잘못되었거나 만료된 보고서입니다.<br>담당자에게 다시 공유를 요청해 주세요.</p></div></div></section>';
+  }
+  function pseudoUnitFromServer(site, eq) {
+    return {
+      id: eq && eq.code ? String(eq.code) : '장비',
+      company: site && site.name ? site.name : '(업체 정보 없음)',
+      reportModel: eq && eq.model ? eq.model : '지게차',
+      plateNo: eq && eq.plate_no ? String(eq.plate_no) : null,
+      inspectDate: eq && eq.inspection_date ? String(eq.inspection_date).slice(0, 10) : null
+    };
+  }
+  function pseudoVisitFromServer(row) {
+    var note = String(row.note || '');
+    var eng = parseEngFromNote(note);
+    var m = {
+      id: row.id, unitId: row.equipment_id || '', at: kstFromIso(row.visited_at),
+      water: row.water_l != null ? Number(row.water_l) : 0,
+      work: eng ? ['정기점검'] : serverWorkFromNote(note),
+      base: row.base_voltage != null ? Number(row.base_voltage) : null,
+      load: row.load_voltage != null ? Number(row.load_voltage) : null,
+      hours: eng ? eng.hours : parseHoursFromNote(note),
+      tire: row.tire || null,
+      grease: Array.isArray(row.grease) ? row.grease : String(row.grease || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean),
+      plug: parsePlugFromNote(note),
+      by: row.engineer || STAFF, note: note, memo: parseMemoFromNote(note), photos: []
+    };
+    if (eng) { m.eng = eng; m.inspectDate = parseInspectFromNote(note) || null; }
+    return m;
+  }
+  function fetchPublicVisit(visitId) {
+    var isUuid = isUUIDLike(visitId);
+    var get = function (path) { return cloudJson(path).catch(function () { return null; }); };
+    var visitP = isUuid
+      ? get('/rest/v1/visits?id=eq.' + encodeURIComponent(visitId) + '&select=*').then(function (rows) { return rows && rows.length ? rows[0] : null; })
+      : get('/rest/v1/visits?select=*&order=visited_at.desc&limit=2000').then(function (rows) {
+        var hit = null;
+        (rows || []).forEach(function (r) { if (!hit && String(r.note || '').indexOf('ID ' + visitId) >= 0) hit = r; });
+        return hit;
+      });
+    return visitP.then(function (row) {
+      if (!row) return null;
+      return Promise.all([
+        row.site_id ? get('/rest/v1/sites?id=eq.' + encodeURIComponent(row.site_id) + '&select=*') : Promise.resolve(null),
+        row.equipment_id ? get('/rest/v1/equipment?id=eq.' + encodeURIComponent(row.equipment_id) + '&select=*') : Promise.resolve(null)
+      ]).then(function (r) {
+        var site = Array.isArray(r[0]) && r[0][0], eq = Array.isArray(r[1]) && r[1][0];
+        return { visit: pseudoVisitFromServer(row), unit: pseudoUnitFromServer(site, eq) };
+      });
+    });
+  }
+  function isUUIDLike(s) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || '')); }
+  function renderPublicReport(visitId, html) {
+    if (!publicMode) return;
+    var r = parseRoute();
+    if (r.name !== 'report' || r.id !== visitId) return;   /* 이미 다른 화면으로 넘어갔으면 무시 */
+    var view = document.getElementById('view');
+    view.innerHTML = html;
+    view.scrollTop = 0;
+  }
+  var publicHashBound = false;
+  function startPublicReport(visitId) {
+    publicMode = true;
+    publicVisitId = visitId;
+    if (!publicHashBound) {
+      publicHashBound = true;
+      window.addEventListener('hashchange', onHashChange);   /* 공개 화면에서도 주소 변경 감지 */
+    }
+    document.body.classList.add('public-report');
+    var g = document.getElementById('fcGate'); if (g) g.hidden = true;
+    var l = document.getElementById('fcLock'); if (l) l.hidden = true;
+    var a = document.getElementById('app'); if (a) a.hidden = false;
+    /* 1) 이 기기(직원 폰)에 기록이 있으면 그대로 렌더 */
+    var v = null;
+    if (!state) { try { state = loadState(); } catch (e) { state = null; } }
+    if (state && Array.isArray(state.visits)) {
+      for (var i = 0; i < state.visits.length; i++) if (state.visits[i].id === visitId) { v = state.visits[i]; break; }
+      if (v) { var x = unitById(v.unitId); if (x) { renderPublicReport(visitId, reportBodyHTML(v, x.u, true)); return; } }
+    }
+    /* 2) 없으면(고객 기기) 실서버에서 그 1건만 찾는다 */
+    var view = document.getElementById('view');
+    view.innerHTML = '<div class="pub-loading">보고서를 불러오는 중…</div>';
+    fetchPublicVisit(visitId).then(function (r) {
+      renderPublicReport(visitId, r && r.visit && r.unit ? reportBodyHTML(r.visit, r.unit, true) : publicNotFoundHTML());
+    }).catch(function () { renderPublicReport(visitId, publicNotFoundHTML()); });
+  }
 
   function acBase() { return String(cloud.url || SB_DEFAULT.url).replace(/\/+$/, ''); }
   function acKeyVal() { return cloud.key || SB_DEFAULT.key; }
@@ -3223,6 +3600,7 @@
       if (!cloudOn() || cloudState.busy) return;
       if (cloudState.conn !== 'ok') cloudSyncNow(true);
       else if (cloudPending.length) cloudFlushQueue();
+      else if (cycleSyncState().pending) retryPendingSiteCycles();   /* v1.6 : 주기 SQL 대기 건 주기 재시도 */
     }, 15000);
     navStack = [routeKey()];
     window.addEventListener('hashchange', onHashChange);
@@ -3260,6 +3638,9 @@
     }, 60000);
     /* v1.5: 인증 전에는 앱 화면을 그리지 않는다 (게이트 → 180일 토큰 → 앱) */
     var lic = acLoad();
+    /* v1.6: 인증 토큰이 없어도 #/report/{id} 는 공개 열람 — 게이트 없이 그 1건만 */
+    var bootRoute = parseRoute();
+    if (bootRoute.name === 'report' && !lic) { startPublicReport(bootRoute.id); return; }
     if (lic) {
       var now = acNow(lic);
       if (now >= lic.expires_at) { acShowGate(true); return; }
@@ -3276,7 +3657,7 @@
 
   // 테스트용 훅 (콘솔·검증 스크립트에서 상태를 읽을 수 있게)
   window.__forkcare = {
-    version: '1.5.0',
+    version: '1.6.0',
     getAccess: function () {
       var lic = acLoad();
       return {
@@ -3306,6 +3687,10 @@
     counts: counts,
     unitPower: unitPower,
     inspStatus: inspStatus,
+    getCycle: function () { return { global: globalCycle(), sites: siteCycleMap(), sync: cycleSyncState() }; },
+    setGlobalCycle: function (n) { if (setGlobalCycle(n)) render(); return globalCycle(); },
+    setSiteCycle: function (unitId, n) { var x = unitById(unitId); if (x) { applySiteCycle(x.u, n); render(); } return x ? cycleForUnit(x.u) : null; },
+    cycleForUnit: cycleForUnit,
     getUnit: function (id) { var x = unitById(id); return x ? x.u : null; },
     unitInfo: function (id) { var x = unitById(id); return x ? x.info : null; },
     qrSvg: qrSvg,

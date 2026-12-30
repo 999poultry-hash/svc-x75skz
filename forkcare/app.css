@@ -786,3 +786,29 @@ select.authin{background-image:linear-gradient(45deg,transparent 50%,#7A8AA3 50%
 .authwait span{font-size:12px;font-weight:600;color:#5C6675;line-height:1.5}
 .shake{animation:authshake .32s}
 @keyframes authshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+
+/* ── v1.6 : 방문 주기 (전체 기본 + 업체별 개별) ─────────────────────── */
+.cyc-card{margin:12px 0 0;padding:12px 14px;border-radius:16px;background:#fff;border:1.5px solid #E2E8F2}
+.cyc-card .cc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.cyc-card .cc-head h3{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#1E2B45;margin:0}
+.cyc-card .cc-head h3 small{font-size:10.5px;font-weight:700;color:#7C8AA0}
+.cyc-card .cc-hint{font-size:10.5px;font-weight:700;color:#7C8AA0}
+.cyc-chips{display:flex;flex-wrap:wrap;gap:6px}
+.cyc-chip{flex:1 1 auto;min-width:52px;min-height:38px;padding:7px 10px;border-radius:11px;border:1.5px solid #DCE4EE;background:#F6F8FC;color:#3A4A63;font-size:12px;font-weight:800;white-space:nowrap}
+.cyc-chip.on{background:#E8F0FE;border-color:#1B5CE5;color:#1548BC}
+.cyc-custom{margin-top:8px;width:100%;height:42px;padding:0 12px;border-radius:12px;border:1.5px solid #DCE4EE;background:#fff;font-size:13.5px;font-weight:700;color:#1E2B45}
+.cyc-custom[hidden]{display:none!important}
+.cyc-hint{margin-top:8px;font-size:10.8px;font-weight:600;color:#7C8AA0;line-height:1.45}
+
+/* ── v1.6 : 내 위치 마커 (파란 펄스) ── */
+.me-pin{position:relative}
+.me-pin .me-dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#1B5CE5;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(15,35,80,.45)}
+.me-pin .me-ring{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:rgba(27,92,229,.35);animation:mepulse 1.8s ease-out infinite}
+@keyframes mepulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(3.4);opacity:0}}
+
+/* ── v1.6 : 고객 보고서 공개 열람 (비인증 #/report/) ── */
+body.public-report{background:#EEF2F8}
+.pub-empty{margin:40px auto;max-width:420px;padding:34px 22px;border-radius:18px;background:#fff;border:1.5px solid #E2E8F2;text-align:center}
+.pub-empty b{display:block;font-size:16px;font-weight:800;color:#1E2B45}
+.pub-empty p{margin-top:10px;font-size:12.5px;font-weight:600;color:#7C8AA0;line-height:1.6}
+.pub-loading{padding:60px 20px;text-align:center;font-size:13px;font-weight:700;color:#7C8AA0}

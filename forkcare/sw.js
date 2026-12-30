@@ -1,12 +1,12 @@
 /* 포크케어 PWA (/svc-x75skz/forkcare/) — 독립 스코프 오프라인 우선 서비스워커
  * - 이 워커는 /svc-x75skz/forkcare/ 아래에서만 동작한다. (루트 서비스코드 SW와 완전히 별개)
- * - 앱 셸(Leaflet 포함)을 forkcare-pwa-v8로 캐시해 오프라인에서도 지도 UI·마커가 그대로 뜬다.
+ * - 앱 셸(Leaflet 포함)을 forkcare-pwa-v9로 캐시해 오프라인에서도 지도 UI·마커가 그대로 뜬다.
  * - OpenStreetMap 타일은 같은 출처가 아니므로 워커가 가로채지 않는다(불투명 응답은 저장 용량이 크게 잡혀
  *   기기 저장 공간을 압박하므로 캐시하지 않는다). 오프라인일 때는 앱이 타일을 요구하지 않고 기본 배경색만 그린다.
  * - 저장 데이터(localStorage·IndexedDB)는 서비스워커가 건드리지 않는다.
  */
 const BASE = new URL('./', self.location.href).pathname; // /svc-x75skz/forkcare/ · APK(https://localhost/)에서도 동작
-const CACHE = 'forkcare-pwa-v8';
+const CACHE = 'forkcare-pwa-v9';
 const PRECACHE = [
   BASE,
   BASE + 'index.html',

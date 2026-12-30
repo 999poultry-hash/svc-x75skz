@@ -751,3 +751,7 @@
 .tvgate-foot{margin-top:1.4em;font-size:.68em;font-weight:700;letter-spacing:.1em;color:#475569}
 .tvgate .shake{animation:tvshake .32s}
 @keyframes tvshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-.4em)}75%{transform:translateX(.4em)}}
+
+/* ── v1.6 : 방문 주기 배지 ── */
+.dr-cyc{font-size:13px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap;color:#93C5FD;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.4)}
+.qcyc{font-size:11.5px;font-weight:800;color:#93C5FD;background:rgba(59,130,246,.13);border:1px solid rgba(59,130,246,.36);padding:1px 7px;border-radius:999px;white-space:nowrap}
